@@ -1,0 +1,330 @@
+{{ 'shop-the-look.css' | asset_url | stylesheet_tag }}
+<script src="{{ 'shop-the-look.js' | asset_url }}" defer="defer"></script>
+
+{%- style -%}
+  .section-{{ section.id }}-padding {
+    padding-top: {{ section.settings.padding_top | times: 0.75 | round: 0 }}px;
+    padding-bottom: {{ section.settings.padding_bottom | times: 0.75 | round: 0 }}px;
+  }
+
+  @media screen and (min-width: 750px) {
+    .section-{{ section.id }}-padding {
+      padding-top: {{ section.settings.padding_top }}px;
+      padding-bottom: {{ section.settings.padding_bottom }}px;
+    }
+  }
+{%- endstyle -%}
+
+{%- liquid
+  assign desktop_image = section.settings.image
+  assign mobile_image = section.settings.mobile_image
+  assign has_mobile_image = false
+  if mobile_image != blank
+    assign has_mobile_image = true
+  endif
+
+  assign widths = '375, 550, 750, 1100, 1500, 1780, 2000, 3000'
+  if section.settings.layout == 'full_width'
+    assign sizes = '100vw'
+  else
+    assign sizes = '(min-width: ' | append: settings.page_width | append: 'px) ' | append: settings.page_width | append: 'px, calc(100vw - 3rem)'
+  endif
+
+  assign fetch_priority = 'auto'
+  assign image_loading = 'lazy'
+  if section.index == 1
+    assign fetch_priority = 'high'
+    assign image_loading = 'eager'
+  endif
+-%}
+
+<div class="shop-the-look color-{{ section.settings.color_scheme }} gradient">
+  <div class="{% if section.settings.layout == 'page_width' %}page-width {% endif %}section-{{ section.id }}-padding">
+    {%- if section.settings.heading != blank -%}
+      <div class="shop-the-look__header{% if section.settings.layout == 'full_width' %} page-width{% endif %}">
+        <h2 class="shop-the-look__heading title inline-richtext {{ section.settings.heading_size }}{% if settings.animations_reveal_on_scroll %} scroll-trigger animate--slide-in{% endif %}">
+          {{ section.settings.heading }}
+        </h2>
+      </div>
+    {%- endif -%}
+
+    <div
+      id="ShopTheLook-{{ section.id }}"
+      class="shop-the-look__container"
+      data-section-id="{{ section.id }}"
+    >
+      <div class="shop-the-look__media{% if has_mobile_image %} shop-the-look__media--has-mobile{% endif %}">
+        {%- if desktop_image != blank -%}
+          {%- assign desktop_height = desktop_image.width | divided_by: desktop_image.aspect_ratio | round -%}
+          {{
+            desktop_image
+            | image_url: width: 3000
+            | image_tag:
+              width: desktop_image.width,
+              height: desktop_height,
+              class: 'shop-the-look__image shop-the-look__image--desktop',
+              sizes: sizes,
+              widths: widths,
+              loading: image_loading,
+              fetchpriority: fetch_priority
+          }}
+        {%- else -%}
+          {{ 'lifestyle-2' | placeholder_svg_tag: 'placeholder-svg shop-the-look__image shop-the-look__image--desktop' }}
+        {%- endif -%}
+
+        {%- if has_mobile_image -%}
+          {%- assign mobile_height = mobile_image.width | divided_by: mobile_image.aspect_ratio | round -%}
+          {{
+            mobile_image
+            | image_url: width: 1500
+            | image_tag:
+              width: mobile_image.width,
+              height: mobile_height,
+              class: 'shop-the-look__image shop-the-look__image--mobile',
+              sizes: '100vw',
+              widths: '375, 550, 750, 1100, 1500',
+              loading: image_loading,
+              fetchpriority: fetch_priority
+          }}
+        {%- endif -%}
+
+        {%- for block in section.blocks -%}
+          {%- assign hotspot_product = block.settings.product -%}
+          {%- if hotspot_product != blank -%}
+            <button
+              type="button"
+              id="Hotspot-{{ section.id }}-{{ block.id }}"
+              class="shop-the-look__hotspot"
+              style="--hotspot-x: {{ block.settings.x_position }}%; --hotspot-y: {{ block.settings.y_position }}%;"
+              data-product-handle="{{ hotspot_product.handle | escape }}"
+              data-product-url="{{ hotspot_product.url | escape }}"
+              aria-haspopup="dialog"
+              aria-label="{{ hotspot_product.title | escape }}"
+              {{ block.shopify_attributes }}
+            >
+              <span class="shop-the-look__hotspot-dot" aria-hidden="true"></span>
+            </button>
+          {%- elsif request.design_mode -%}
+            <button
+              type="button"
+              id="Hotspot-{{ section.id }}-{{ block.id }}"
+              class="shop-the-look__hotspot shop-the-look__hotspot--placeholder"
+              style="--hotspot-x: {{ block.settings.x_position }}%; --hotspot-y: {{ block.settings.y_position }}%;"
+              aria-label="Select a product for hotspot {{ forloop.index }}"
+              disabled
+              {{ block.shopify_attributes }}
+            >
+              <span class="shop-the-look__hotspot-dot" aria-hidden="true"></span>
+            </button>
+          {%- endif -%}
+        {%- endfor -%}
+      </div>
+    </div>
+  </div>
+
+  <shop-the-look-modal
+    id="ShopTheLookModal-{{ section.id }}"
+    class="shop-the-look-modal color-{{ section.settings.color_scheme }}"
+    data-money-format="{{ shop.money_format | strip_html | escape }}"
+    data-root-url="{{ routes.root_url }}"
+    data-cart-url="{{ routes.cart_url }}"
+    data-added-message="Added to cart"
+    data-view-cart-label="{{ 'sections.quick_order_list.view_cart' | t | escape }}"
+    data-view-product-label="{{ 'products.product.view_full_details' | t | escape }}"
+    data-quantity-label="{{ 'products.product.quantity.label' | t | escape }}"
+    data-error-load-message="Unable to load product details. Please try again."
+    data-retry-label="Retry"
+  >
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="ShopTheLookModalTitle-{{ section.id }}"
+      class="shop-the-look-modal__content global-settings-popup"
+      tabindex="-1"
+    >
+      <button
+        id="ModalClose-{{ section.id }}"
+        type="button"
+        class="shop-the-look-modal__toggle"
+        aria-label="{{ 'accessibility.close' | t }}"
+      >
+        {{- 'icon-close.svg' | inline_asset_content -}}
+      </button>
+
+      <div class="shop-the-look-modal__loading hidden" aria-live="polite">
+        {%- render 'loading-spinner', class: 'loading__spinner' -%}
+        <span class="visually-hidden">{{ 'accessibility.loading' | t }}</span>
+      </div>
+
+      <div class="shop-the-look-modal__body" data-modal-body></div>
+    </div>
+
+    <template data-error-icon>
+      <span class="svg-wrapper">{{ 'icon-error.svg' | inline_asset_content }}</span>
+    </template>
+    <template data-success-icon>
+      <span class="svg-wrapper">{{ 'icon-checkmark.svg' | inline_asset_content }}</span>
+    </template>
+    <template data-spinner-icon>
+      {%- render 'loading-spinner' -%}
+    </template>
+  </shop-the-look-modal>
+</div>
+
+{% schema %}
+{
+  "name": "Shop the look",
+  "tag": "section",
+  "class": "section",
+  "disabled_on": {
+    "groups": ["header", "footer"]
+  },
+  "settings": [
+    {
+      "type": "inline_richtext",
+      "id": "heading",
+      "default": "Shop the look",
+      "label": "Heading"
+    },
+    {
+      "type": "select",
+      "id": "heading_size",
+      "options": [
+        {
+          "value": "h2",
+          "label": "t:sections.all.heading_size.options__1.label"
+        },
+        {
+          "value": "h1",
+          "label": "t:sections.all.heading_size.options__2.label"
+        },
+        {
+          "value": "h0",
+          "label": "t:sections.all.heading_size.options__3.label"
+        },
+        {
+          "value": "hxl",
+          "label": "t:sections.all.heading_size.options__4.label"
+        },
+        {
+          "value": "hxxl",
+          "label": "t:sections.all.heading_size.options__5.label"
+        }
+      ],
+      "default": "h2",
+      "label": "t:sections.all.heading_size.label"
+    },
+    {
+      "type": "image_picker",
+      "id": "image",
+      "label": "Lifestyle image"
+    },
+    {
+      "type": "image_picker",
+      "id": "mobile_image",
+      "label": "Mobile image (optional)",
+      "info": "Used on screens narrower than 750px. Keep a similar aspect ratio to the desktop image so hotspot coordinates stay aligned."
+    },
+    {
+      "type": "select",
+      "id": "layout",
+      "options": [
+        {
+          "value": "page_width",
+          "label": "Page width"
+        },
+        {
+          "value": "full_width",
+          "label": "Full width"
+        }
+      ],
+      "default": "page_width",
+      "label": "Section width"
+    },
+    {
+      "type": "color_scheme",
+      "id": "color_scheme",
+      "label": "t:sections.all.colors.label",
+      "default": "scheme-1"
+    },
+    {
+      "type": "header",
+      "content": "t:sections.all.padding.section_padding_heading"
+    },
+    {
+      "type": "range",
+      "id": "padding_top",
+      "min": 0,
+      "max": 100,
+      "step": 4,
+      "unit": "px",
+      "label": "t:sections.all.padding.padding_top",
+      "default": 36
+    },
+    {
+      "type": "range",
+      "id": "padding_bottom",
+      "min": 0,
+      "max": 100,
+      "step": 4,
+      "unit": "px",
+      "label": "t:sections.all.padding.padding_bottom",
+      "default": 36
+    }
+  ],
+  "blocks": [
+    {
+      "type": "hotspot",
+      "name": "Product hotspot",
+      "settings": [
+        {
+          "type": "product",
+          "id": "product",
+          "label": "Product"
+        },
+        {
+          "type": "range",
+          "id": "x_position",
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "label": "Horizontal position (X)",
+          "default": 50
+        },
+        {
+          "type": "range",
+          "id": "y_position",
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "label": "Vertical position (Y)",
+          "default": 50
+        }
+      ]
+    }
+  ],
+  "presets": [
+    {
+      "name": "Shop the look",
+      "blocks": [
+        {
+          "type": "hotspot",
+          "settings": {
+            "x_position": 35,
+            "y_position": 45
+          }
+        },
+        {
+          "type": "hotspot",
+          "settings": {
+            "x_position": 65,
+            "y_position": 60
+          }
+        }
+      ]
+    }
+  ]
+}
+{% endschema %}

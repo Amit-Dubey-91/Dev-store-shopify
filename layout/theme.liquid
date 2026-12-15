@@ -284,32 +284,6 @@
     {{ 'base.css' | asset_url | stylesheet_tag }}
     <link rel="stylesheet" href="{{ 'component-cart-items.css' | asset_url }}" media="print" onload="this.media='all'">
 
-    <script id="cart-store-initial-state" type="application/json">
-      {
-        "item_count": {{ cart.item_count | json }},
-        "total_price": {{ cart.total_price | json }},
-        "original_total_price": {{ cart.original_total_price | json }},
-        "total_discount": {{ cart.total_discount | json }},
-        "currency": {{ cart.currency.iso_code | json }},
-        "items": [
-          {%- for item in cart.items -%}
-            {
-              "key": {{ item.key | json }},
-              "id": {{ item.id | json }},
-              "variant_id": {{ item.variant_id | json }},
-              "quantity": {{ item.quantity | json }},
-              "price": {{ item.original_price | json }},
-              "final_price": {{ item.final_price | json }},
-              "line_price": {{ item.original_line_price | json }},
-              "final_line_price": {{ item.final_line_price | json }},
-              "properties": {{ item.properties | json }},
-              "selling_plan_allocation": {% if item.selling_plan_allocation %}{ "selling_plan": { "id": {{ item.selling_plan_allocation.selling_plan.id | json }} } }{% else %}null{% endif %}
-            }{% unless forloop.last %},{% endunless %}
-          {%- endfor -%}
-        ]
-      }
-    </script>
-
     {%- if settings.cart_type == 'drawer' -%}
       {{ 'component-cart-drawer.css' | asset_url | stylesheet_tag }}
       {{ 'component-cart.css' | asset_url | stylesheet_tag }}
@@ -452,32 +426,6 @@
     {%- if settings.predictive_search_enabled -%}
       <script src="{{ 'predictive-search.js' | asset_url }}" defer="defer"></script>
     {%- endif -%}
-
-    <script id="cart-store-initial-state" type="application/json">
-      {
-        "item_count": {{ cart.item_count | json }},
-        "total_price": {{ cart.total_price | json }},
-        "original_total_price": {{ cart.original_total_price | json }},
-        "total_discount": {{ cart.total_discount | json }},
-        "currency": {{ cart.currency.iso_code | json }},
-        "items": [
-          {%- for item in cart.items -%}
-            {
-              "key": {{ item.key | json }},
-              "id": {{ item.id | json }},
-              "variant_id": {{ item.variant_id | json }},
-              "quantity": {{ item.quantity | json }},
-              "price": {{ item.original_price | json }},
-              "final_price": {{ item.final_price | json }},
-              "line_price": {{ item.original_line_price | json }},
-              "final_line_price": {{ item.final_line_price | json }},
-              "properties": {{ item.properties | json }},
-              "selling_plan_allocation": {% if item.selling_plan_allocation %}{ "selling_plan": { "id": {{ item.selling_plan_allocation.selling_plan.id | json }} } }{% else %}null{% endif %}
-            }{% unless forloop.last %},{% endunless %}
-          {%- endfor -%}
-        ]
-      }
-    </script>
 
     {%- if settings.cart_type == 'drawer' -%}
       <script src="{{ 'cart-drawer.js' | asset_url }}" defer="defer"></script>

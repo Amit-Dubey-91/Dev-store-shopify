@@ -1344,6 +1344,43 @@ class BulkAdd extends HTMLElement {
    * @returns {Promise<object>} The updated AJAX cart.
    */
   updateCart(items, sections, sectionsUrl, { removeProductId } = {}) {
+    if (window.CartStore) {
+      const storeRun = (async () => {
+        const state = await window.CartStore.init();
+        const cart = state.serverCart;
+        const targets = removeProductId
+          ? Object.fromEntries(
+              cart.items
+                .filter((item) => String(item.product_id) === String(removeProductId))
+                .map((item) => [item.variant_id, 0])
+            )
+          : items;
+        const updates = this.buildCartUpdates(targets, cart.items);
+        const linesUpdate = this.startCartLinesUpdate(updates, cart.items);
+
+        try {
+          const result = await window.CartStore.update({
+            updates,
+            sections,
+            sectionsUrl,
+            source: 'bulk-add',
+          });
+          linesUpdate?.resolve(result.serverCart);
+          return {
+            ...result.serverCart,
+            sections: result.sections || {},
+          };
+        } catch (error) {
+          const wrapped = Object.assign(new Error(error.message || window.cartStrings.error), {
+            code: error.code === 'INVENTORY_OR_VALIDATION' ? 'INVALID' : error.code || 'SERVICE_UNAVAILABLE',
+          });
+          linesUpdate?.reject(wrapped);
+          throw wrapped;
+        }
+      })();
+      return storeRun;
+    }
+
     const update = BulkAdd.pendingCartUpdate.then(async () => {
       const cartResponse = await fetch(`${routes.cart_url}.js`, { cache: 'no-store' });
       if (!cartResponse.ok) throw new Error(window.cartStrings.error);

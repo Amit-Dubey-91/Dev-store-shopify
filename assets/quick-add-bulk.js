@@ -122,7 +122,9 @@ if (!customElements.get('quick-add-bulk')) {
         )
           .then((parsedState) => {
             this.renderSections(parsedState, ids);
-            publish(PUB_SUB_EVENTS.cartUpdate, { source: 'quick-add', cartData: parsedState });
+            if (!window.CartStore) {
+              publish(PUB_SUB_EVENTS.cartUpdate, { source: 'quick-add', cartData: parsedState });
+            }
           })
           .catch((e) => {
             if (e.code !== 'INVALID') console.error(e);

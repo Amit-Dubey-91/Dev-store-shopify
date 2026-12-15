@@ -15,42 +15,22 @@
 
   function createEmptyCart() {
     return {
-      token: null,
-      note: null,
-      attributes: {},
-      original_total_price: 0,
-      total_price: 0,
-      total_discount: 0,
-      total_weight: 0,
-      item_count: 0,
-      items: [],
-      currency: null,
-      requires_shipping: false,
-      cart_level_discount_applications: [],
+      token: null, note: null, attributes: {}, original_total_price: 0, total_price: 0,
+      total_discount: 0, total_weight: 0, item_count: 0, items: [], currency: null,
+      requires_shipping: false, cart_level_discount_applications: [],
     };
   }
 
   function deepClone(value) {
     if (value === null || typeof value !== 'object') return value;
-    if (Array.isArray(value)) {
-      return value.map(deepClone);
-    }
-    var copy = {};
-    var keys = Object.keys(value);
-    for (var i = 0; i < keys.length; i++) {
-      var key = keys[i];
-      copy[key] = deepClone(value[key]);
-    }
+    if (Array.isArray(value)) return value.map(deepClone);
+    var copy = {}, keys = Object.keys(value);
+    for (var i = 0; i < keys.length; i++) copy[keys[i]] = deepClone(value[keys[i]]);
     return copy;
   }
 
   function isValidCartObject(cart) {
-    return (
-      Boolean(cart) &&
-      typeof cart === 'object' &&
-      Array.isArray(cart.items) &&
-      typeof cart.item_count === 'number'
-    );
+    return Boolean(cart) && typeof cart === 'object' && Array.isArray(cart.items) && typeof cart.item_count === 'number';
   }
 
   function normalizeProperties(props) {
@@ -96,80 +76,48 @@
   }
 
   function normalizeRootUrl(rootUrl) {
-    if (!rootUrl || typeof rootUrl !== 'string') return '/';
-    return rootUrl.endsWith('/') ? rootUrl : rootUrl + '/';
-  }
-
-  function normalizeCartPayloadUrl(url, fallback) {
-    var target = url || fallback;
-    if (!target) return fallback;
-    return target;
+    return !rootUrl || typeof rootUrl !== 'string' ? '/' : rootUrl.endsWith('/') ? rootUrl : rootUrl + '/';
   }
 
   function isFormData(value) {
     return typeof FormData !== 'undefined' && value instanceof FormData;
   }
 
-  function parseFormDataEntries(formData) {
-    var entries = [];
-    if (!formData || typeof formData.forEach !== 'function') return entries;
-    formData.forEach(function (value, key) {
-      entries.push([key, value]);
-    });
-    return entries;
-  }
-
   function extractAddItemsFromPayload(payload) {
     if (isFormData(payload)) {
-      var entries = parseFormDataEntries(payload);
       var singleItem = { id: null, quantity: 1, properties: {}, selling_plan: null };
       var itemsMap = {};
       var hasIndexedItems = false;
 
-      for (var i = 0; i < entries.length; i++) {
-        var key = entries[i][0];
-        var val = entries[i][1];
-
-        var indexedMatch = key.match(/^items\[(\d+)\]\[(\w+)\](?:\[([^\]]+)\])?$/);
-        if (indexedMatch) {
-          hasIndexedItems = true;
-          var idx = indexedMatch[1];
-          var field = indexedMatch[2];
-          var propName = indexedMatch[3];
-          if (!itemsMap[idx]) itemsMap[idx] = { id: null, quantity: 1, properties: {}, selling_plan: null };
-          if (field === 'id') itemsMap[idx].id = val;
-          else if (field === 'quantity') itemsMap[idx].quantity = Math.max(1, parseInt(val, 10) || 1);
-          else if (field === 'selling_plan') itemsMap[idx].selling_plan = val || null;
-          else if (field === 'properties' && propName) {
-            itemsMap[idx].properties[propName] = typeof val === 'string' ? val : '[File]';
+      if (typeof payload.forEach === 'function') {
+        payload.forEach(function (val, key) {
+          var indexedMatch = key.match(/^items\[(\d+)\]\[(\w+)\](?:\[([^\]]+)\])?$/);
+          if (indexedMatch) {
+            hasIndexedItems = true;
+            var idx = indexedMatch[1], field = indexedMatch[2], propName = indexedMatch[3];
+            if (!itemsMap[idx]) itemsMap[idx] = { id: null, quantity: 1, properties: {}, selling_plan: null };
+            if (field === 'id') itemsMap[idx].id = val;
+            else if (field === 'quantity') itemsMap[idx].quantity = Math.max(1, parseInt(val, 10) || 1);
+            else if (field === 'selling_plan') itemsMap[idx].selling_plan = val || null;
+            else if (field === 'properties' && propName) itemsMap[idx].properties[propName] = typeof val === 'string' ? val : '[File]';
+            return;
           }
-          continue;
-        }
-
-        if (key === 'id') singleItem.id = val;
-        else if (key === 'quantity') singleItem.quantity = Math.max(1, parseInt(val, 10) || 1);
-        else if (key === 'selling_plan') singleItem.selling_plan = val || null;
-        else {
-          var propMatch = key.match(/^properties\[([^\]]+)\]$/);
-          if (propMatch) {
-            singleItem.properties[propMatch[1]] = typeof val === 'string' ? val : '[File]';
+          if (key === 'id') singleItem.id = val;
+          else if (key === 'quantity') singleItem.quantity = Math.max(1, parseInt(val, 10) || 1);
+          else if (key === 'selling_plan') singleItem.selling_plan = val || null;
+          else {
+            var propMatch = key.match(/^properties\[([^\]]+)\]$/);
+            if (propMatch) singleItem.properties[propMatch[1]] = typeof val === 'string' ? val : '[File]';
           }
-        }
+        });
       }
 
       if (hasIndexedItems) {
         return Object.keys(itemsMap)
-          .sort(function (a, b) {
-            return Number(a) - Number(b);
-          })
-          .map(function (k) {
-            return itemsMap[k];
-          })
-          .filter(function (item) {
-            return item.id !== null && item.id !== '';
-          });
+          .sort(function (a, b) { return Number(a) - Number(b); })
+          .map(function (k) { return itemsMap[k]; })
+          .filter(function (item) { return item.id !== null && item.id !== ''; });
       }
-
       return singleItem.id !== null && singleItem.id !== '' ? [singleItem] : [];
     }
 
@@ -185,16 +133,13 @@
     }
 
     if (payload && payload.id !== undefined && payload.id !== null) {
-      return [
-        {
-          id: payload.id,
-          quantity: Math.max(1, parseInt(payload.quantity, 10) || 1),
-          properties: payload.properties ? Object.assign({}, payload.properties) : {},
-          selling_plan: payload.selling_plan || null,
-        },
-      ];
+      return [{
+        id: payload.id,
+        quantity: Math.max(1, parseInt(payload.quantity, 10) || 1),
+        properties: payload.properties ? Object.assign({}, payload.properties) : {},
+        selling_plan: payload.selling_plan || null,
+      }];
     }
-
     return [];
   }
 
@@ -220,94 +165,36 @@
     var maxSections = typeof opts.maxSections === 'number' ? opts.maxSections : DEFAULT_MAX_SECTIONS;
     var nowFn = opts.now || function () { return Date.now(); };
     var tabId = opts.tabId || generateTabId();
-
-    var BroadcastChannelCtor =
-      opts.BroadcastChannel !== undefined
-        ? opts.BroadcastChannel
-        : typeof globalThis !== 'undefined' && typeof globalThis.BroadcastChannel === 'function'
-          ? globalThis.BroadcastChannel
-          : null;
-
+    var BroadcastChannelCtor = opts.BroadcastChannel !== undefined ? opts.BroadcastChannel : (typeof globalThis !== 'undefined' && typeof globalThis.BroadcastChannel === 'function' ? globalThis.BroadcastChannel : null);
     var storageObj = opts.storage !== undefined ? opts.storage : getDefaultStorage();
-    var windowTarget =
-      opts.windowTarget !== undefined
-        ? opts.windowTarget
-        : typeof window !== 'undefined'
-          ? window
-          : null;
-    var documentTarget =
-      opts.documentTarget !== undefined
-        ? opts.documentTarget
-        : typeof document !== 'undefined'
-          ? document
-          : null;
+    var windowTarget = opts.windowTarget !== undefined ? opts.windowTarget : (typeof window !== 'undefined' ? window : null);
+    var documentTarget = opts.documentTarget !== undefined ? opts.documentTarget : (typeof document !== 'undefined' ? document : null);
+    var channelName = opts.channelName || DEFAULT_CHANNEL_NAME, storageKey = opts.storageKey || DEFAULT_STORAGE_KEY;
 
-    var channelName = opts.channelName || DEFAULT_CHANNEL_NAME;
-    var storageKey = opts.storageKey || DEFAULT_STORAGE_KEY;
-
-    // State
-    var serverState = isValidCartObject(opts.initialCart) ? deepClone(opts.initialCart) : createEmptyCart();
     var isInitialized = isValidCartObject(opts.initialCart);
-    var isReconciling = false;
-    var uncertainState = false;
-    var lastError = null;
-
-    var pendingMutations = [];
-    var inFlightMutation = null;
-    var debouncedChanges = new Map();
-    var tempKeyMap = new Map(); // tempKey -> confirmed line key
-    var subscribers = new Set();
-
-    var mutationSeq = 0;
-    var serverVersion = isInitialized ? 1 : 0;
-    var readSeq = 0;
-    var activeReadController = null;
-    var initPromise = null;
-    var queueTail = Promise.resolve();
-    var deferredSync = false;
-    var syncInFlightPromise = null;
-    var destroyed = false;
-
-    var optimisticState = deepClone(serverState);
-
-    // Cross-tab resources
-    var channel = null;
-    var lastSyncSeqSeen = 0;
-    var storageListener = null;
-    var visibilityListener = null;
+    var srvState = isInitialized ? deepClone(opts.initialCart) : createEmptyCart();
+    var isReconciling = false, uncertain = false, lastError = null, deferredSync = false, destroyed = false;
+    var pending = [], inFlight = null, debounced = new Map(), tempKeyMap = new Map(), subscribers = new Set();
+    var mutationSeq = 0, serverVersion = isInitialized ? 1 : 0, readSeq = 0, readCtrl = null, initPromise = null, queueTail = Promise.resolve(), syncPromise = null;
+    var optState = deepClone(srvState);
+    var channel = null, lastSyncSeqSeen = 0, storageListener = null, visibilityListener = null;
 
     function getDefaultStorage() {
-      try {
-        if (typeof globalThis !== 'undefined' && globalThis.localStorage) {
-          return globalThis.localStorage;
-        }
-      } catch (_) {
-        return null;
-      }
-      return null;
+      try { return typeof globalThis !== 'undefined' && globalThis.localStorage ? globalThis.localStorage : null; } catch (_) { return null; }
     }
 
     function resolveRoutes() {
       var injected = opts.routes || {};
-      var shopifyRoot =
-        injected.root ||
-        (typeof window !== 'undefined' && window.Shopify && window.Shopify.routes && window.Shopify.routes.root) ||
-        '/';
+      var shopifyRoot = injected.root || (typeof window !== 'undefined' && window.Shopify && window.Shopify.routes && window.Shopify.routes.root) || '/';
       var root = normalizeRootUrl(shopifyRoot);
       var globalRoutes = (typeof window !== 'undefined' && window.routes) || {};
 
       return {
         root: root,
-        cart_url: normalizeCartPayloadUrl(injected.cart_url || globalRoutes.cart_url, root + 'cart'),
-        cart_add_url: normalizeCartPayloadUrl(injected.cart_add_url || globalRoutes.cart_add_url, root + 'cart/add.js'),
-        cart_change_url: normalizeCartPayloadUrl(
-          injected.cart_change_url || globalRoutes.cart_change_url,
-          root + 'cart/change.js'
-        ),
-        cart_update_url: normalizeCartPayloadUrl(
-          injected.cart_update_url || globalRoutes.cart_update_url,
-          root + 'cart/update.js'
-        ),
+        cart_url: injected.cart_url || globalRoutes.cart_url || root + 'cart',
+        cart_add_url: injected.cart_add_url || globalRoutes.cart_add_url || root + 'cart/add.js',
+        cart_change_url: injected.cart_change_url || globalRoutes.cart_change_url || root + 'cart/change.js',
+        cart_update_url: injected.cart_update_url || globalRoutes.cart_update_url || root + 'cart/update.js',
       };
     }
 
@@ -380,33 +267,16 @@
     function applyAddToDraftCart(draft, mutation) {
       var itemsToAdd = mutation.items || [];
       for (var i = 0; i < itemsToAdd.length; i++) {
-        var entry = itemsToAdd[i];
-        var qty = Math.max(1, parseInt(entry.quantity, 10) || 1);
-        var variantIdNum = Number(entry.id);
-        var match = findLineInCart(draft, {
-          variantId: variantIdNum,
-          properties: entry.properties || {},
-          sellingPlan: entry.selling_plan || null,
-        });
-
+        var entry = itemsToAdd[i], qty = Math.max(1, parseInt(entry.quantity, 10) || 1), vid = Number(entry.id);
+        var match = findLineInCart(draft, { variantId: vid, properties: entry.properties || {}, sellingPlan: entry.selling_plan || null });
         if (match && match.line) {
           match.line.quantity += qty;
-          if (typeof match.line.final_price === 'number') {
-            match.line.final_line_price = match.line.final_price * match.line.quantity;
-          }
-          if (typeof match.line.price === 'number') {
-            match.line.line_price = match.line.price * match.line.quantity;
-          }
+          if (typeof match.line.final_price === 'number') match.line.final_line_price = match.line.final_price * match.line.quantity;
+          if (typeof match.line.price === 'number') match.line.line_price = match.line.price * match.line.quantity;
         } else {
-          var tempKey = '__temp_' + mutation.mutationId + '_' + i;
           draft.items.push({
-            key: tempKey,
-            id: variantIdNum,
-            variant_id: variantIdNum,
-            quantity: qty,
-            properties: normalizeProperties(entry.properties),
-            selling_plan_id: entry.selling_plan || null,
-            is_provisional: true,
+            key: '__temp_' + mutation.mutationId + '_' + i, id: vid, variant_id: vid, quantity: qty,
+            properties: normalizeProperties(entry.properties), selling_plan_id: entry.selling_plan || null, is_provisional: true,
           });
         }
         draft.item_count += qty;
@@ -414,156 +284,90 @@
     }
 
     function applyChangeToDraftCart(draft, mutation) {
-      var match = findLineInCart(draft, {
-        key: mutation.key,
-        variantId: mutation.variantId,
-        properties: mutation.properties,
-        sellingPlan: mutation.sellingPlan,
-      });
-
+      var match = findLineInCart(draft, { key: mutation.key, variantId: mutation.variantId, properties: mutation.properties, sellingPlan: mutation.sellingPlan });
       if (!match || match.ambiguous || !match.line) return;
-
-      var line = match.line;
-      var nextQty = Math.max(0, parseInt(mutation.quantity, 10) || 0);
-      var delta = nextQty - line.quantity;
-
-      draft.item_count = Math.max(0, draft.item_count + delta);
-
-      if (nextQty === 0) {
-        draft.items.splice(match.index, 1);
-      } else {
+      var line = match.line, nextQty = Math.max(0, parseInt(mutation.quantity, 10) || 0);
+      draft.item_count = Math.max(0, draft.item_count + nextQty - line.quantity);
+      if (nextQty === 0) draft.items.splice(match.index, 1);
+      else {
         line.quantity = nextQty;
-        if (typeof line.final_price === 'number') {
-          line.final_line_price = line.final_price * nextQty;
-        }
-        if (typeof line.price === 'number') {
-          line.line_price = line.price * nextQty;
-        }
+        if (typeof line.final_price === 'number') line.final_line_price = line.final_price * nextQty;
+        if (typeof line.price === 'number') line.line_price = line.price * nextQty;
       }
     }
 
     function applyUpdateToDraftCart(draft, mutation) {
-      if (mutation.note !== undefined) {
-        draft.note = mutation.note;
-      }
-      if (mutation.attributes && typeof mutation.attributes === 'object') {
-        draft.attributes = Object.assign({}, draft.attributes || {}, mutation.attributes);
-      }
+      if (mutation.note !== undefined) draft.note = mutation.note;
+      if (mutation.attributes && typeof mutation.attributes === 'object') draft.attributes = Object.assign({}, draft.attributes || {}, mutation.attributes);
       if (mutation.updates && typeof mutation.updates === 'object') {
         var updateKeys = Object.keys(mutation.updates);
         for (var i = 0; i < updateKeys.length; i++) {
-          var keyOrId = updateKeys[i];
-          var qty = Math.max(0, parseInt(mutation.updates[keyOrId], 10) || 0);
-          var match = findLineInCart(draft, { key: keyOrId });
-          if (!match && /^\d+$/.test(keyOrId)) {
-            match = findLineInCart(draft, { variantId: Number(keyOrId) });
-          }
+          var k = updateKeys[i], qty = Math.max(0, parseInt(mutation.updates[k], 10) || 0);
+          var match = findLineInCart(draft, { key: k }) || (/^\d+$/.test(k) ? findLineInCart(draft, { variantId: Number(k) }) : null);
           if (match && match.line) {
-            var delta = qty - match.line.quantity;
-            draft.item_count = Math.max(0, draft.item_count + delta);
-            if (qty === 0) {
-              draft.items.splice(match.index, 1);
-            } else {
-              match.line.quantity = qty;
-            }
+            draft.item_count = Math.max(0, draft.item_count + qty - match.line.quantity);
+            if (qty === 0) draft.items.splice(match.index, 1);
+            else match.line.quantity = qty;
           }
         }
       }
     }
 
     function recalculateDraftTotals(draft) {
-      var totalPrice = 0;
-      var hasAllPrices = true;
-      var count = 0;
-
+      var total = 0, hasAll = true, count = 0;
       for (var i = 0; i < draft.items.length; i++) {
-        var item = draft.items[i];
-        count += item.quantity;
-        if (typeof item.final_line_price === 'number') {
-          totalPrice += item.final_line_price;
-        } else if (typeof item.line_price === 'number') {
-          totalPrice += item.line_price;
-        } else if (typeof item.price === 'number') {
-          totalPrice += item.price * item.quantity;
-        } else {
-          hasAllPrices = false;
-        }
+        var it = draft.items[i];
+        count += it.quantity;
+        if (typeof it.final_line_price === 'number') total += it.final_line_price;
+        else if (typeof it.line_price === 'number') total += it.line_price;
+        else if (typeof it.price === 'number') total += it.price * it.quantity;
+        else hasAll = false;
       }
-
       draft.item_count = count;
-      if (hasAllPrices && draft.items.length === 0) {
-        draft.total_price = 0;
-      } else if (hasAllPrices) {
-        draft.total_price = totalPrice;
-      }
+      if (hasAll) draft.total_price = draft.items.length === 0 ? 0 : total;
     }
 
-    function recomputeOptimisticState() {
-      var draft = deepClone(serverState);
-      var allMutations = pendingMutations.slice();
-
-      debouncedChanges.forEach(function (entry) {
-        allMutations.push(entry.mutation);
-      });
-
-      allMutations.sort(function (a, b) {
-        return a.seq - b.seq;
-      });
-
-      for (var i = 0; i < allMutations.length; i++) {
-        var mut = allMutations[i];
-        if (mut.type === 'add') {
-          applyAddToDraftCart(draft, mut);
-        } else if (mut.type === 'change' || mut.type === 'remove') {
-          applyChangeToDraftCart(draft, mut);
-        } else if (mut.type === 'update') {
-          applyUpdateToDraftCart(draft, mut);
-        }
+    function recompute() {
+      var draft = deepClone(srvState), all = pending.slice();
+      debounced.forEach(function (e) { all.push(e.mutation); });
+      all.sort(function (a, b) { return a.seq - b.seq; });
+      for (var i = 0; i < all.length; i++) {
+        var m = all[i];
+        if (m.type === 'add') applyAddToDraftCart(draft, m);
+        else if (m.type === 'change' || m.type === 'remove') applyChangeToDraftCart(draft, m);
+        else if (m.type === 'update') applyUpdateToDraftCart(draft, m);
       }
-
       recalculateDraftTotals(draft);
-      optimisticState = draft;
+      optState = draft;
     }
 
     function getState() {
       return {
-        cart: deepClone(optimisticState),
-        serverCart: deepClone(serverState),
-        isPending: pendingMutations.length > 0 || debouncedChanges.size > 0 || inFlightMutation !== null,
-        pendingCount: pendingMutations.length + debouncedChanges.size,
+        cart: deepClone(optState),
+        serverCart: deepClone(srvState),
+        isPending: hasPendingWork(),
+        pendingCount: pending.length + debounced.size,
         error: lastError ? Object.assign({}, lastError) : null,
         isInitialized: isInitialized,
         isReconciling: isReconciling,
-        uncertainState: uncertainState,
+        uncertainState: uncertain,
       };
     }
 
     function notifySubscribers(meta) {
       if (!subscribers.size) return;
-
       var snapshot = getState();
-      var eventMeta = Object.assign(
-        {
-          mutationId: null,
-          source: 'cart-store',
-          type: 'state',
-          status: 'updated',
-          sections: null,
-          sectionsStale: snapshot.isPending,
-          serverVersion: serverVersion,
-          error: snapshot.error,
-        },
-        meta || {}
-      );
+      var eventMeta = Object.assign({
+        mutationId: null, source: 'cart-store', type: 'state', status: 'updated',
+        sections: null, sectionsStale: snapshot.isPending, serverVersion: serverVersion, error: snapshot.error,
+      }, meta || {});
 
       var list = Array.from(subscribers);
       for (var i = 0; i < list.length; i++) {
         var isLast = i === list.length - 1;
         try {
           list[i](isLast ? snapshot : deepClone(snapshot), isLast ? eventMeta : deepClone(eventMeta));
-        } catch (_) {
-          // Isolate subscriber exceptions so queue and sibling subscribers continue safely
-        }
+        } catch (_) {}
       }
     }
 
@@ -575,6 +379,86 @@
       return function unsubscribe() {
         subscribers.delete(fn);
       };
+    }
+
+    function availErr(requireFetch) {
+      if (destroyed) return createStoreError('CartStore has been destroyed', 'STORE_DESTROYED');
+      if (requireFetch && !fetchFn) return createStoreError('Fetch API is unavailable', 'FETCH_UNAVAILABLE');
+      return null;
+    }
+
+    function makeErrRec(message, code, status, source, mutation, uncertain) {
+      return {
+        message: message,
+        code: code || 'CART_ERROR',
+        status: status || null,
+        source: source || 'cart-store',
+        mutationId: mutation.mutationId,
+        type: mutation.type,
+        lineKey: mutation.key || null,
+        variantId: mutation.variantId || null,
+        uncertainState: Boolean(uncertain),
+      };
+    }
+
+    function emitOptimistic(mutation) {
+      lastError = null;
+      recompute();
+      notifySubscribers({
+        mutationId: mutation.mutationId,
+        source: mutation.source,
+        type: mutation.type,
+        status: 'optimistic',
+      });
+    }
+
+    function bindResolvers(promise, resolvers) {
+      promise.then(
+        function (result) {
+          for (var i = 0; i < resolvers.length; i++) resolvers[i].resolve(result);
+        },
+        function (err) {
+          for (var i = 0; i < resolvers.length; i++) resolvers[i].reject(err);
+        }
+      );
+      return promise;
+    }
+
+    function assertApiOk(response, data, checkErrors, specialStatus, specialCode) {
+      if (!response.ok || (data && data.status && data.status >= 400) || (checkErrors && data && data.errors)) {
+        throw createStoreError(
+          apiErrMsg(data, response.status),
+          response.status === specialStatus ? specialCode : 'HTTP_ERROR',
+          checkErrors ? { status: response.status, payload: data } : { status: response.status }
+        );
+      }
+    }
+
+    function commitConfirmedCart(mutation, cartData, returnedSections, eventType, extra) {
+      dropPending(mutation.mutationId);
+      inFlight = null;
+      lastError = null;
+      applyServerCart(cartData);
+
+      var hasMore = hasQueued();
+      notifySubscribers(Object.assign({
+        mutationId: mutation.mutationId,
+        source: mutation.source,
+        type: eventType,
+        status: 'confirmed',
+        sections: returnedSections,
+        sectionsStale: hasMore,
+      }, extra || {}));
+      broadcast();
+
+      return Object.assign({
+        ok: true,
+        cart: getState().cart,
+        serverCart: getState().serverCart,
+        sections: returnedSections,
+        sectionsStale: hasMore,
+        mutationId: mutation.mutationId,
+      }, extra || {});
     }
 
     function createStoreError(message, code, extra) {
@@ -602,7 +486,7 @@
       }
     }
 
-    function extractShopifyErrorMessage(data, fallbackStatus) {
+    function apiErrMsg(data, fallbackStatus) {
       if (data && typeof data === 'object') {
         return data.description || data.message || data.errors || ('Cart request failed (' + fallbackStatus + ')');
       }
@@ -610,127 +494,80 @@
     }
 
     function hasCartChanged(prev, next) {
-      if (!prev || !next) return true;
-      if (prev.token !== next.token) return true;
-      if (prev.item_count !== next.item_count) return true;
-      if (prev.total_price !== next.total_price) return true;
-      if ((prev.note || null) !== (next.note || null)) return true;
-      var prevItems = Array.isArray(prev.items) ? prev.items : [];
-      var nextItems = Array.isArray(next.items) ? next.items : [];
-      if (prevItems.length !== nextItems.length) return true;
-      for (var i = 0; i < prevItems.length; i++) {
-        if (
-          prevItems[i].key !== nextItems[i].key ||
-          prevItems[i].quantity !== nextItems[i].quantity ||
-          prevItems[i].final_line_price !== nextItems[i].final_line_price
-        ) {
-          return true;
-        }
+      if (!prev || !next || prev.token !== next.token || prev.item_count !== next.item_count ||
+          prev.total_price !== next.total_price || (prev.note || null) !== (next.note || null)) return true;
+      var pi = Array.isArray(prev.items) ? prev.items : [], ni = Array.isArray(next.items) ? next.items : [];
+      if (pi.length !== ni.length) return true;
+      for (var i = 0; i < pi.length; i++) {
+        if (pi[i].key !== ni[i].key || pi[i].quantity !== ni[i].quantity || pi[i].final_line_price !== ni[i].final_line_price) return true;
       }
       return false;
     }
 
-    function normalizeUserErrorMessage(error) {
-      var fallback =
-        opts.networkErrorMessage ||
-        (typeof window !== 'undefined' && window.cartStrings && window.cartStrings.error) ||
-        'Unable to update your cart. Please try again.';
-      if (!error) return fallback;
-      if (error.code === 'INVENTORY_OR_VALIDATION' || error.status === 422) {
-        return error.message || fallback;
-      }
-      if (error.name === 'TypeError' || error.code === 'FETCH_UNAVAILABLE' || (error.status && error.status >= 500)) {
-        return fallback;
-      }
-      if (typeof error.message === 'string' && /failed to fetch|networkerror|load failed/i.test(error.message)) {
-        return fallback;
-      }
-      return error.message || fallback;
+    function userErrMsg(error) {
+      var fb = opts.networkErrorMessage || (typeof window !== 'undefined' && window.cartStrings && window.cartStrings.error) || 'Unable to update your cart. Please try again.';
+      if (!error) return fb;
+      if (error.code === 'INVENTORY_OR_VALIDATION' || error.status === 422) return error.message || fb;
+      if (error.name === 'TypeError' || error.code === 'FETCH_UNAVAILABLE' || (error.status && error.status >= 500) ||
+          (typeof error.message === 'string' && /failed to fetch|networkerror|load failed/i.test(error.message))) return fb;
+      return error.message || fb;
     }
 
-    function applyConfirmedServerCart(nextCart, meta) {
-      serverState = deepClone(nextCart);
+    function applyServerCart(nextCart, meta) {
+      srvState = deepClone(nextCart);
       isInitialized = true;
-      uncertainState = false;
+      uncertain = false;
       serverVersion += 1;
-      recomputeOptimisticState();
+      recompute();
       if (meta) {
         notifySubscribers(meta);
       }
     }
 
-    function broadcastInvalidation() {
-      var message = {
-        type: 'CART_INVALIDATED',
-        tabId: tabId,
-        timestamp: nowFn(),
-        seq: ++lastSyncSeqSeen,
-      };
-
+    function broadcast() {
+      var msg = { type: 'CART_INVALIDATED', tabId: tabId, timestamp: nowFn(), seq: ++lastSyncSeqSeen };
       if (channel) {
-        try {
-          channel.postMessage(message);
-          return;
-        } catch (_) {
-          // Fall through to storage fallback if BroadcastChannel fails
-        }
+        try { channel.postMessage(msg); return; } catch (_) {}
       }
-
       if (storageObj && typeof storageObj.setItem === 'function') {
-        try {
-          storageObj.setItem(storageKey, JSON.stringify(message));
-        } catch (_) {
-          // Ignore storage quota / private mode errors
-        }
+        try { storageObj.setItem(storageKey, JSON.stringify(msg)); } catch (_) {}
       }
     }
 
-    function handleIncomingSyncMessage(rawMessage) {
-      if (destroyed || !rawMessage || typeof rawMessage !== 'object') return;
-      if (rawMessage.type !== 'CART_INVALIDATED') return;
-      if (rawMessage.tabId === tabId) return;
-
-      if (hasPendingWork()) {
+    function handleIncomingSyncMessage(raw) {
+      if (destroyed || !raw || typeof raw !== 'object' || raw.type !== 'CART_INVALIDATED' || raw.tabId === tabId) return;
+      if (hasPendingWork() || (documentTarget && documentTarget.visibilityState === 'hidden')) {
         deferredSync = true;
         return;
       }
-
-      if (documentTarget && documentTarget.visibilityState === 'hidden') {
-        deferredSync = true;
-        return;
-      }
-
       triggerRemoteSync();
     }
 
     function hasPendingWork() {
-      return pendingMutations.length > 0 || debouncedChanges.size > 0 || inFlightMutation !== null;
+      return pending.length > 0 || debounced.size > 0 || inFlight !== null;
     }
 
-    function hasQueuedOrDebouncedWork() {
-      return pendingMutations.length > 0 || debouncedChanges.size > 0;
+    function hasQueued() {
+      return pending.length > 0 || debounced.size > 0;
     }
 
     function triggerRemoteSync() {
       if (destroyed) return;
-      if (syncInFlightPromise) {
+      if (syncPromise) {
         deferredSync = true;
-        return syncInFlightPromise;
+        return syncPromise;
       }
 
-      syncInFlightPromise = syncFromServer({ fromCrossTab: true })
-        .catch(function () {
-          // Errors are already recorded on store state
-        })
+      syncPromise = syncFromServer({ fromCrossTab: true })
+        .catch(function () {})
         .finally(function () {
-          syncInFlightPromise = null;
+          syncPromise = null;
           if (deferredSync && !hasPendingWork() && !destroyed) {
             deferredSync = false;
             triggerRemoteSync();
           }
         });
-
-      return syncInFlightPromise;
+      return syncPromise;
     }
 
     function initCrossTabSync() {
@@ -738,190 +575,97 @@
       if (BroadcastChannelCtor) {
         try {
           channel = new BroadcastChannelCtor(channelName);
-          channel.onmessage = function (event) {
-            handleIncomingSyncMessage(event && event.data);
-          };
+          channel.onmessage = function (e) { handleIncomingSyncMessage(e && e.data); };
           channelReady = true;
-        } catch (_) {
-          channel = null;
-        }
+        } catch (_) { channel = null; }
       }
-
       if (!channelReady && windowTarget && typeof windowTarget.addEventListener === 'function') {
-        storageListener = function (event) {
-          if (!event || event.key !== storageKey || !event.newValue) return;
-          try {
-            var parsed = JSON.parse(event.newValue);
-            handleIncomingSyncMessage(parsed);
-          } catch (_) {
-            // Ignore malformed storage payload
-          }
+        storageListener = function (e) {
+          if (!e || e.key !== storageKey || !e.newValue) return;
+          try { handleIncomingSyncMessage(JSON.parse(e.newValue)); } catch (_) {}
         };
         windowTarget.addEventListener('storage', storageListener);
       }
-
       if (documentTarget && typeof documentTarget.addEventListener === 'function') {
         visibilityListener = function () {
-          if (documentTarget.visibilityState === 'visible') {
-            if (hasPendingWork()) {
-              deferredSync = true;
-            } else if (deferredSync) {
-              deferredSync = false;
-              triggerRemoteSync();
-            }
-          }
+          if (documentTarget.visibilityState !== 'visible') return;
+          if (hasPendingWork()) deferredSync = true;
+          else if (deferredSync) { deferredSync = false; triggerRemoteSync(); }
         };
         documentTarget.addEventListener('visibilitychange', visibilityListener);
       }
     }
 
     async function syncFromServer(syncOpts) {
-      if (destroyed) {
-        throw createStoreError('CartStore has been destroyed', 'STORE_DESTROYED');
-      }
-      if (!fetchFn) {
-        throw createStoreError('Fetch API is unavailable', 'FETCH_UNAVAILABLE');
-      }
+      var unavailErr = availErr(true);
+      if (unavailErr) throw unavailErr;
 
-      var optionsObj = syncOpts || {};
-      var currentReadSeq = ++readSeq;
-
-      if (activeReadController && typeof activeReadController.abort === 'function') {
-        try {
-          activeReadController.abort();
-        } catch (_) {
-          // Ignore abort errors
-        }
+      var optionsObj = syncOpts || {}, currentReadSeq = ++readSeq;
+      if (readCtrl && typeof readCtrl.abort === 'function') {
+        try { readCtrl.abort(); } catch (_) {}
       }
-
       var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      activeReadController = controller;
+      readCtrl = controller;
 
-      var routes = resolveRoutes();
-      var url = ensureJsEndpoint(routes.cart_url);
-
+      var url = ensureJsEndpoint(resolveRoutes().cart_url);
+      var syncSource = optionsObj.source || (optionsObj.fromCrossTab ? 'cross-tab' : 'cart-store');
       isReconciling = true;
-      if (!optionsObj.silent) {
-        notifySubscribers({
-          source: optionsObj.source || (optionsObj.fromCrossTab ? 'cross-tab' : 'cart-store'),
-          type: 'sync',
-          status: 'reconciling',
-        });
-      }
+      if (!optionsObj.silent) notifySubscribers({ source: syncSource, type: 'sync', status: 'reconciling' });
 
       try {
-        var fetchOptions = {
-          method: 'GET',
-          cache: 'no-store',
-          headers: {
-            Accept: 'application/json',
-          },
-        };
-        if (controller) {
-          fetchOptions.signal = controller.signal;
-        }
-
+        var fetchOptions = { method: 'GET', cache: 'no-store', headers: { Accept: 'application/json' } };
+        if (controller) fetchOptions.signal = controller.signal;
         var response = await fetchFn(url, fetchOptions);
         var data = await parseJsonSafe(response);
+        assertApiOk(response, data, false, 429, 'RATE_LIMITED');
+        if (!isValidCartObject(data)) throw createStoreError('Malformed cart payload received from server', 'MALFORMED_CART');
 
-        if (!response.ok || (data && data.status && data.status >= 400)) {
-          throw createStoreError(
-            extractShopifyErrorMessage(data, response.status),
-            response.status === 429 ? 'RATE_LIMITED' : 'HTTP_ERROR',
-            { status: response.status }
-          );
-        }
-
-        if (!isValidCartObject(data)) {
-          throw createStoreError('Malformed cart payload received from server', 'MALFORMED_CART');
-        }
-
-        // Ignore stale read if a newer read or server write completed after this read started
         if (currentReadSeq !== readSeq) {
           isReconciling = false;
           return optionsObj.raw ? null : getState();
         }
+        if (optionsObj.raw) { isReconciling = false; return data; }
 
-        if (optionsObj.raw) {
-          isReconciling = false;
-          return data;
-        }
-
-        var wasInitialized = isInitialized;
-        var changed = !wasInitialized || hasCartChanged(serverState, data);
-
-        if (!optionsObj.preserveError) {
-          lastError = null;
-        }
+        var changed = !isInitialized || hasCartChanged(srvState, data);
+        if (!optionsObj.preserveError) lastError = null;
         isReconciling = false;
         if (changed) {
-          applyConfirmedServerCart(data, {
-            source: optionsObj.source || (optionsObj.fromCrossTab ? 'cross-tab' : 'cart-store'),
-            type: 'sync',
-            status: 'confirmed',
-            changed: true,
-          });
+          applyServerCart(data, { source: syncSource, type: 'sync', status: 'confirmed', changed: true });
         } else {
-          serverState = deepClone(data);
+          srvState = deepClone(data);
           isInitialized = true;
-          uncertainState = false;
-          recomputeOptimisticState();
-          notifySubscribers({
-            source: optionsObj.source || (optionsObj.fromCrossTab ? 'cross-tab' : 'cart-store'),
-            type: 'sync',
-            status: 'confirmed',
-            changed: false,
-          });
+          uncertain = false;
+          recompute();
+          notifySubscribers({ source: syncSource, type: 'sync', status: 'confirmed', changed: false });
         }
-
-        if (optionsObj.broadcastIfChanged && changed) {
-          broadcastInvalidation();
-        }
-
+        if (optionsObj.broadcastIfChanged && changed) broadcast();
         return getState();
       } catch (err) {
-        if (err && err.name === 'AbortError') {
-          return getState();
-        }
+        if (err && err.name === 'AbortError') return getState();
         isReconciling = false;
         if (currentReadSeq === readSeq) {
           lastError = {
-            message: err.message || 'Failed to sync cart',
-            code: err.code || 'SYNC_ERROR',
-            status: err.status || null,
-            source: optionsObj.source || 'cart-store',
-            type: 'sync',
-            uncertainState: uncertainState,
+            message: err.message || 'Failed to sync cart', code: err.code || 'SYNC_ERROR',
+            status: err.status || null, source: optionsObj.source || 'cart-store', type: 'sync', uncertainState: uncertain,
           };
-          notifySubscribers({
-            source: lastError.source,
-            type: 'sync',
-            status: 'error',
-            error: Object.assign({}, lastError),
-          });
+          notifySubscribers({ source: lastError.source, type: 'sync', status: 'error', error: Object.assign({}, lastError) });
         }
         throw err;
       } finally {
-        if (activeReadController === controller) {
-          activeReadController = null;
-        }
+        if (readCtrl === controller) readCtrl = null;
       }
     }
 
     function init() {
-      if (isInitialized) {
-        return Promise.resolve(getState());
-      }
+      if (isInitialized) return Promise.resolve(getState());
       if (!initPromise) {
-        initPromise = syncFromServer({ source: 'init', silent: true }).finally(function () {
-          initPromise = null;
-        });
+        initPromise = syncFromServer({ source: 'init', silent: true }).finally(function () { initPromise = null; });
       }
       return initPromise;
     }
 
-    function removePendingMutation(mutationId) {
-      pendingMutations = pendingMutations.filter(function (m) {
+    function dropPending(mutationId) {
+      pending = pending.filter(function (m) {
         return m.mutationId !== mutationId;
       });
     }
@@ -993,432 +737,170 @@
 
       var response = await fetchFn(url, fetchOptions);
       var data = await parseJsonSafe(response);
+      assertApiOk(response, data, false, 422, 'INVENTORY_OR_VALIDATION');
 
-      if (!response.ok || (data && data.status && data.status >= 400)) {
-        throw createStoreError(
-          extractShopifyErrorMessage(data, response.status),
-          response.status === 422 ? 'INVENTORY_OR_VALIDATION' : 'HTTP_ERROR',
-          { status: response.status, payload: data }
-        );
-      }
-
-      // Bump readSeq so any earlier in-flight GET /cart.js cannot overwrite this newer write
       readSeq += 1;
-
       var returnedSections = data && data.sections ? data.sections : null;
-
-      // /cart/add.js returns the added item(s), not the full cart. Perform 1 centralized reconciliation fetch.
       isReconciling = true;
-      var reconciledCartData = await syncFromServer({ source: mutation.source, silent: true, raw: true });
-      if (!reconciledCartData) {
-        reconciledCartData = serverState;
-      }
-
-      // Atomic reconciliation: map keys, remove completed mutation, apply server state, and recompute optimistic state BEFORE notifying
+      var reconciledCartData = (await syncFromServer({ source: mutation.source, silent: true, raw: true })) || srvState;
       mapConfirmedAddKeys(mutation, data, reconciledCartData);
-      removePendingMutation(mutation.mutationId);
-      inFlightMutation = null;
-      lastError = null;
-      applyConfirmedServerCart(reconciledCartData);
 
-      var addedKey = data && (data.key || (Array.isArray(data.items) && data.items[0] && data.items[0].key)) || null;
-      var addedId = data && (data.id || (Array.isArray(data.items) && data.items[0] && data.items[0].id)) || null;
-      var hasMore = hasQueuedOrDebouncedWork();
-      notifySubscribers({
-        mutationId: mutation.mutationId,
-        source: mutation.source,
-        type: 'add',
-        status: 'confirmed',
-        key: addedKey,
-        id: addedId,
-        sections: returnedSections,
-        sectionsStale: hasMore,
+      var addedItem = (Array.isArray(data.items) && data.items[0]) || data;
+      return commitConfirmedCart(mutation, reconciledCartData, returnedSections, 'add', {
+        key: (addedItem && addedItem.key) || null,
+        id: (addedItem && addedItem.id) || null,
       });
+    }
 
-      broadcastInvalidation();
+    async function postCartJsonAndCommit(mutation, url, bodyObj, malformedMsg, eventType) {
+      var response = await fetchFn(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        body: JSON.stringify(bodyObj),
+      });
+      var data = await parseJsonSafe(response);
+      assertApiOk(response, data, true, 422, 'INVENTORY_OR_VALIDATION');
+      if (!isValidCartObject(data)) throw createStoreError(malformedMsg, 'MALFORMED_CART', { status: response.status });
 
-      return {
-        ok: true,
-        key: addedKey,
-        id: addedId,
-        cart: getState().cart,
-        serverCart: getState().serverCart,
-        sections: returnedSections,
-        sectionsStale: hasMore,
-        mutationId: mutation.mutationId,
-      };
+      readSeq += 1;
+      return commitConfirmedCart(mutation, data, data.sections || null, eventType);
     }
 
     async function executeChangeMutation(mutation) {
-      var routes = resolveRoutes();
-      var url = ensureJsEndpoint(routes.cart_change_url);
+      var url = ensureJsEndpoint(resolveRoutes().cart_change_url);
       var sections = capSections(mutation.sections);
+      var criteria = { key: mutation.key, variantId: mutation.variantId, properties: mutation.properties, sellingPlan: mutation.sellingPlan };
 
-      // Resolve key against latest confirmed serverState
-      var resolved = findLineInCart(serverState, {
-        key: mutation.key,
-        variantId: mutation.variantId,
-        properties: mutation.properties,
-        sellingPlan: mutation.sellingPlan,
-      });
+      function checkResolved(res) {
+        if (res && res.ambiguous) {
+          throw createStoreError('Ambiguous cart line item; could not resolve unique key', 'AMBIGUOUS_LINE_ITEM', { status: 409 });
+        }
+        return res && res.line ? res.line.key : null;
+      }
 
+      var resolved = findLineInCart(srvState, criteria);
       if (resolved && resolved.ambiguous) {
         await syncFromServer({ source: mutation.source, silent: true }).catch(function () {});
-        throw createStoreError('Ambiguous cart line item; could not resolve unique key', 'AMBIGUOUS_LINE_ITEM', {
-          status: 409,
-        });
       }
-
-      var targetId = resolved && resolved.line ? resolved.line.key : null;
+      var targetId = checkResolved(resolved);
 
       if (!targetId) {
-        // Reconcile once with server in case serverState was stale
         await syncFromServer({ source: mutation.source, silent: true }).catch(function () {});
-        resolved = findLineInCart(serverState, {
-          key: mutation.key,
-          variantId: mutation.variantId,
-          properties: mutation.properties,
-          sellingPlan: mutation.sellingPlan,
-        });
-        if (resolved && resolved.ambiguous) {
-          throw createStoreError('Ambiguous cart line item; could not resolve unique key', 'AMBIGUOUS_LINE_ITEM', {
-            status: 409,
-          });
-        }
-        targetId = resolved && resolved.line ? resolved.line.key : null;
+        targetId = checkResolved(findLineInCart(srvState, criteria));
       }
+      if (!targetId) throw createStoreError('Cart line item no longer exists', 'LINE_NOT_FOUND', { status: 404 });
 
-      if (!targetId) {
-        throw createStoreError('Cart line item no longer exists', 'LINE_NOT_FOUND', { status: 404 });
-      }
-
-      var bodyObj = {
-        id: targetId,
-        quantity: mutation.quantity,
-      };
+      var bodyObj = { id: targetId, quantity: mutation.quantity };
       if (sections.length) bodyObj.sections = sections;
       if (mutation.sectionsUrl) bodyObj.sections_url = mutation.sectionsUrl;
-
-      var response = await fetchFn(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          'X-Requested-With': 'XMLHttpRequest',
-        },
-        body: JSON.stringify(bodyObj),
-      });
-
-      var data = await parseJsonSafe(response);
-
-      if (!response.ok || (data && data.status && data.status >= 400) || (data && data.errors)) {
-        throw createStoreError(
-          extractShopifyErrorMessage(data, response.status),
-          response.status === 422 ? 'INVENTORY_OR_VALIDATION' : 'HTTP_ERROR',
-          { status: response.status, payload: data }
-        );
-      }
-
-      if (!isValidCartObject(data)) {
-        throw createStoreError('Malformed cart response from /cart/change.js', 'MALFORMED_CART', {
-          status: response.status,
-        });
-      }
-
-      readSeq += 1;
-      var returnedSections = data.sections || null;
-      removePendingMutation(mutation.mutationId);
-      inFlightMutation = null;
-      lastError = null;
-      applyConfirmedServerCart(data);
-
-      var hasMore = hasQueuedOrDebouncedWork();
-      notifySubscribers({
-        mutationId: mutation.mutationId,
-        source: mutation.source,
-        type: mutation.type,
-        status: 'confirmed',
-        sections: returnedSections,
-        sectionsStale: hasMore,
-      });
-
-      broadcastInvalidation();
-
-      return {
-        ok: true,
-        cart: getState().cart,
-        serverCart: getState().serverCart,
-        sections: returnedSections,
-        sectionsStale: hasMore,
-        mutationId: mutation.mutationId,
-      };
+      return postCartJsonAndCommit(mutation, url, bodyObj, 'Malformed cart response from /cart/change.js', mutation.type);
     }
 
     async function executeUpdateMutation(mutation) {
-      var routes = resolveRoutes();
-      var url = ensureJsEndpoint(routes.cart_update_url);
+      var url = ensureJsEndpoint(resolveRoutes().cart_update_url);
       var sections = capSections(mutation.sections);
-
       var bodyObj = {};
       if (mutation.updates) bodyObj.updates = mutation.updates;
       if (mutation.note !== undefined) bodyObj.note = mutation.note;
       if (mutation.attributes) bodyObj.attributes = mutation.attributes;
       if (sections.length) bodyObj.sections = sections;
       if (mutation.sectionsUrl) bodyObj.sections_url = mutation.sectionsUrl;
-
-      var response = await fetchFn(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          'X-Requested-With': 'XMLHttpRequest',
-        },
-        body: JSON.stringify(bodyObj),
-      });
-
-      var data = await parseJsonSafe(response);
-
-      if (!response.ok || (data && data.status && data.status >= 400) || (data && data.errors)) {
-        throw createStoreError(
-          extractShopifyErrorMessage(data, response.status),
-          response.status === 422 ? 'INVENTORY_OR_VALIDATION' : 'HTTP_ERROR',
-          { status: response.status, payload: data }
-        );
-      }
-
-      if (!isValidCartObject(data)) {
-        throw createStoreError('Malformed cart response from /cart/update.js', 'MALFORMED_CART', {
-          status: response.status,
-        });
-      }
-
-      readSeq += 1;
-      var returnedSections = data.sections || null;
-      removePendingMutation(mutation.mutationId);
-      inFlightMutation = null;
-      lastError = null;
-      applyConfirmedServerCart(data);
-
-      var hasMore = hasQueuedOrDebouncedWork();
-      notifySubscribers({
-        mutationId: mutation.mutationId,
-        source: mutation.source,
-        type: 'update',
-        status: 'confirmed',
-        sections: returnedSections,
-        sectionsStale: hasMore,
-      });
-
-      broadcastInvalidation();
-
-      return {
-        ok: true,
-        cart: getState().cart,
-        serverCart: getState().serverCart,
-        sections: returnedSections,
-        sectionsStale: hasMore,
-        mutationId: mutation.mutationId,
-      };
+      return postCartJsonAndCommit(mutation, url, bodyObj, 'Malformed cart response from /cart/update.js', 'update');
     }
 
     async function handleMutationFailure(mutation, error) {
-      removePendingMutation(mutation.mutationId);
-      inFlightMutation = null;
-      var userMessage = normalizeUserErrorMessage(error);
-      if (error && typeof error === 'object') {
-        error.userMessage = userMessage;
-      }
-      lastError = {
-        message: userMessage,
-        code: error.code || 'CART_ERROR',
-        status: error.status || null,
-        source: mutation.source || 'cart-store',
-        mutationId: mutation.mutationId,
-        type: mutation.type,
-        lineKey: mutation.key || null,
-        variantId: mutation.variantId || null,
-        uncertainState: false,
-      };
+      dropPending(mutation.mutationId);
+      inFlight = null;
+      var userMessage = userErrMsg(error);
+      if (error && typeof error === 'object') error.userMessage = userMessage;
+      lastError = makeErrRec(userMessage, error.code, error.status, mutation.source, mutation, false);
+      recompute();
+      notifySubscribers({ mutationId: mutation.mutationId, source: mutation.source, type: mutation.type, status: 'error', error: Object.assign({}, lastError) });
 
-      recomputeOptimisticState();
-      notifySubscribers({
-        mutationId: mutation.mutationId,
-        source: mutation.source,
-        type: mutation.type,
-        status: 'error',
-        error: Object.assign({}, lastError),
-      });
-
-      // Reconcile with Shopify because 422 / network errors can leave partial server changes
       try {
-        await syncFromServer({
-          source: mutation.source,
-          silent: true,
-          broadcastIfChanged: true,
-          preserveError: true,
-        });
+        await syncFromServer({ source: mutation.source, silent: true, broadcastIfChanged: true, preserveError: true });
       } catch (reconcileError) {
-        uncertainState = true;
-        lastError = {
-          message: 'Cart state is uncertain after failed reconciliation: ' + (reconcileError.message || 'Network error'),
-          code: 'UNCERTAIN_STATE',
-          status: reconcileError.status || null,
-          source: mutation.source || 'cart-store',
-          mutationId: mutation.mutationId,
-          type: mutation.type,
-          lineKey: mutation.key || null,
-          variantId: mutation.variantId || null,
-          uncertainState: true,
-        };
-        notifySubscribers({
-          mutationId: mutation.mutationId,
-          source: mutation.source,
-          type: mutation.type,
-          status: 'uncertain',
-          error: Object.assign({}, lastError),
-        });
+        uncertain = true;
+        lastError = makeErrRec(
+          'Cart state is uncertain after failed reconciliation: ' + (reconcileError.message || 'Network error'),
+          'UNCERTAIN_STATE', reconcileError.status, mutation.source, mutation, true
+        );
+        notifySubscribers({ mutationId: mutation.mutationId, source: mutation.source, type: mutation.type, status: 'uncertain', error: Object.assign({}, lastError) });
       }
     }
 
     function enqueueMutation(mutation) {
-      if (destroyed) {
-        return Promise.reject(createStoreError('CartStore has been destroyed', 'STORE_DESTROYED'));
-      }
-      if (!fetchFn) {
-        return Promise.reject(createStoreError('Fetch API is unavailable', 'FETCH_UNAVAILABLE'));
-      }
+      var unavailErr = availErr(true);
+      if (unavailErr) return Promise.reject(unavailErr);
 
       var run = queueTail.then(async function () {
-        if (destroyed) {
-          throw createStoreError('CartStore has been destroyed', 'STORE_DESTROYED');
-        }
-        if (uncertainState) {
-          throw createStoreError(
-            'Cart state is uncertain; call syncFromServer() before mutating',
-            'UNCERTAIN_STATE'
-          );
-        }
+        if (destroyed) throw createStoreError('CartStore has been destroyed', 'STORE_DESTROYED');
+        if (uncertain) throw createStoreError('Cart state is uncertain; call syncFromServer() before mutating', 'UNCERTAIN_STATE');
 
-        inFlightMutation = mutation;
+        inFlight = mutation;
         mutation.status = 'in_flight';
-
         try {
-          if (mutation.type === 'add') {
-            return await executeAddMutation(mutation);
-          }
-          if (mutation.type === 'change' || mutation.type === 'remove') {
-            return await executeChangeMutation(mutation);
-          }
-          if (mutation.type === 'update') {
-            return await executeUpdateMutation(mutation);
-          }
+          if (mutation.type === 'add') return await executeAddMutation(mutation);
+          if (mutation.type === 'change' || mutation.type === 'remove') return await executeChangeMutation(mutation);
+          if (mutation.type === 'update') return await executeUpdateMutation(mutation);
           throw createStoreError('Unknown mutation type: ' + mutation.type, 'UNKNOWN_MUTATION');
         } catch (err) {
           await handleMutationFailure(mutation, err);
           throw err;
         } finally {
-          inFlightMutation = null;
+          inFlight = null;
           if (!hasPendingWork() && deferredSync && !destroyed) {
             deferredSync = false;
             triggerRemoteSync();
           }
         }
       });
-
-      queueTail = run.catch(function () {
-        // Never allow a failed mutation to break subsequent queued mutations
-      });
-
+      queueTail = run.catch(function () {});
       return run;
     }
 
     function add(payload) {
-      if (destroyed) {
-        return Promise.reject(createStoreError('CartStore has been destroyed', 'STORE_DESTROYED'));
-      }
-
+      var unavailErr = availErr(false);
+      if (unavailErr) return Promise.reject(unavailErr);
       var items = extractAddItemsFromPayload(payload);
-      if (!items.length) {
-        return Promise.reject(createStoreError('No valid item ID provided for add()', 'INVALID_PAYLOAD'));
-      }
+      if (!items.length) return Promise.reject(createStoreError('No valid item ID provided for add()', 'INVALID_PAYLOAD'));
 
-      var mutationId = nextMutationId();
       var mutation = {
-        mutationId: mutationId,
-        seq: mutationSeq,
-        type: 'add',
-        status: 'queued',
-        source: (payload && payload.source) || 'cart-store',
-        items: items,
-        rawPayload: payload,
-        sections: payload && payload.sections,
-        sectionsUrl: payload && payload.sectionsUrl,
+        mutationId: nextMutationId(), seq: mutationSeq, type: 'add', status: 'queued',
+        source: (payload && payload.source) || 'cart-store', items: items, rawPayload: payload,
+        sections: payload && payload.sections, sectionsUrl: payload && payload.sectionsUrl,
       };
-
-      pendingMutations.push(mutation);
-      lastError = null;
-      recomputeOptimisticState();
-      notifySubscribers({
-        mutationId: mutationId,
-        source: mutation.source,
-        type: 'add',
-        status: 'optimistic',
-      });
-
+      pending.push(mutation);
+      emitOptimistic(mutation);
       return enqueueMutation(mutation);
     }
 
     function flushDebouncedEntry(logicalKey) {
-      var entry = debouncedChanges.get(logicalKey);
+      var entry = debounced.get(logicalKey);
       if (!entry) return null;
 
       clearTimeoutFn(entry.timerId);
-      debouncedChanges.delete(logicalKey);
+      debounced.delete(logicalKey);
 
-      pendingMutations.push(entry.mutation);
-      var promise = enqueueMutation(entry.mutation);
-
-      promise.then(
-        function (result) {
-          for (var i = 0; i < entry.resolvers.length; i++) {
-            entry.resolvers[i].resolve(result);
-          }
-        },
-        function (err) {
-          for (var i = 0; i < entry.resolvers.length; i++) {
-            entry.resolvers[i].reject(err);
-          }
-        }
-      );
-
-      return promise;
+      pending.push(entry.mutation);
+      return bindResolvers(enqueueMutation(entry.mutation), entry.resolvers);
     }
 
     function change(payload) {
-      if (destroyed) {
-        return Promise.reject(createStoreError('CartStore has been destroyed', 'STORE_DESTROYED'));
-      }
-      if (!payload || typeof payload !== 'object') {
-        return Promise.reject(createStoreError('Invalid payload for change()', 'INVALID_PAYLOAD'));
-      }
+      var unavailErr = availErr(false);
+      if (unavailErr) return Promise.reject(unavailErr);
+      if (!payload || typeof payload !== 'object') return Promise.reject(createStoreError('Invalid payload for change()', 'INVALID_PAYLOAD'));
 
       var quantity = Math.max(0, parseInt(payload.quantity, 10) || 0);
       var logicalKey = payload.key || (payload.variantId !== undefined ? 'variant:' + payload.variantId : null);
-      if (!logicalKey) {
-        return Promise.reject(createStoreError('Line key or variantId is required for change()', 'INVALID_PAYLOAD'));
-      }
+      if (!logicalKey) return Promise.reject(createStoreError('Line key or variantId is required for change()', 'INVALID_PAYLOAD'));
 
-      var existingEntry = debouncedChanges.get(logicalKey);
-      if (existingEntry) {
-        clearTimeoutFn(existingEntry.timerId);
-      }
-
-      var mutationId = existingEntry ? existingEntry.mutation.mutationId : nextMutationId();
-      var seq = existingEntry ? existingEntry.mutation.seq : mutationSeq;
+      var existingEntry = debounced.get(logicalKey);
+      if (existingEntry) clearTimeoutFn(existingEntry.timerId);
 
       var mutation = {
-        mutationId: mutationId,
-        seq: seq,
+        mutationId: existingEntry ? existingEntry.mutation.mutationId : nextMutationId(),
+        seq: existingEntry ? existingEntry.mutation.seq : mutationSeq,
         type: quantity === 0 ? 'remove' : 'change',
         status: 'queued',
         source: payload.source || 'cart-store',
@@ -1430,200 +912,98 @@
         sections: payload.sections,
         sectionsUrl: payload.sectionsUrl,
       };
-
       var resolvers = existingEntry ? existingEntry.resolvers : [];
 
       return new Promise(function (resolve, reject) {
         resolvers.push({ resolve: resolve, reject: reject });
-
-        // Removing an item supersedes pending debounced changes and executes immediately
         if (quantity === 0 || payload.immediate === true) {
-          if (existingEntry) {
-            debouncedChanges.delete(logicalKey);
-          }
-          pendingMutations.push(mutation);
-          lastError = null;
-          recomputeOptimisticState();
-          notifySubscribers({
-            mutationId: mutationId,
-            source: mutation.source,
-            type: mutation.type,
-            status: 'optimistic',
-          });
-
-          enqueueMutation(mutation).then(
-            function (result) {
-              for (var i = 0; i < resolvers.length; i++) resolvers[i].resolve(result);
-            },
-            function (err) {
-              for (var i = 0; i < resolvers.length; i++) resolvers[i].reject(err);
-            }
-          );
+          if (existingEntry) debounced.delete(logicalKey);
+          pending.push(mutation);
+          emitOptimistic(mutation);
+          bindResolvers(enqueueMutation(mutation), resolvers);
           return;
         }
-
-        var timerId = setTimeoutFn(function () {
-          flushDebouncedEntry(logicalKey);
-        }, debounceMs);
-
-        debouncedChanges.set(logicalKey, {
-          timerId: timerId,
-          mutation: mutation,
-          resolvers: resolvers,
-        });
-
-        lastError = null;
-        recomputeOptimisticState();
-        notifySubscribers({
-          mutationId: mutationId,
-          source: mutation.source,
-          type: mutation.type,
-          status: 'optimistic',
-        });
+        var timerId = setTimeoutFn(function () { flushDebouncedEntry(logicalKey); }, debounceMs);
+        debounced.set(logicalKey, { timerId: timerId, mutation: mutation, resolvers: resolvers });
+        emitOptimistic(mutation);
       });
     }
 
     function remove(keyOrOptions, extraOptions) {
-      if (typeof keyOrOptions === 'string') {
-        return change(Object.assign({}, extraOptions || {}, { key: keyOrOptions, quantity: 0 }));
-      }
-      return change(Object.assign({}, keyOrOptions || {}, { quantity: 0 }));
+      return change(
+        typeof keyOrOptions === 'string'
+          ? Object.assign({}, extraOptions || {}, { key: keyOrOptions, quantity: 0 })
+          : Object.assign({}, keyOrOptions || {}, { quantity: 0 })
+      );
     }
 
     function update(payload) {
-      if (destroyed) {
-        return Promise.reject(createStoreError('CartStore has been destroyed', 'STORE_DESTROYED'));
-      }
-      if (!payload || typeof payload !== 'object') {
-        return Promise.reject(createStoreError('Invalid payload for update()', 'INVALID_PAYLOAD'));
-      }
+      var unavailErr = availErr(false);
+      if (unavailErr) return Promise.reject(unavailErr);
+      if (!payload || typeof payload !== 'object') return Promise.reject(createStoreError('Invalid payload for update()', 'INVALID_PAYLOAD'));
 
-      var mutationId = nextMutationId();
       var mutation = {
-        mutationId: mutationId,
-        seq: mutationSeq,
-        type: 'update',
-        status: 'queued',
-        source: payload.source || 'cart-store',
-        updates: payload.updates ? Object.assign({}, payload.updates) : undefined,
-        note: payload.note,
+        mutationId: nextMutationId(), seq: mutationSeq, type: 'update', status: 'queued', source: payload.source || 'cart-store',
+        updates: payload.updates ? Object.assign({}, payload.updates) : undefined, note: payload.note,
         attributes: payload.attributes ? Object.assign({}, payload.attributes) : undefined,
-        sections: payload.sections,
-        sectionsUrl: payload.sectionsUrl,
+        sections: payload.sections, sectionsUrl: payload.sectionsUrl,
       };
-
-      pendingMutations.push(mutation);
-      lastError = null;
-      recomputeOptimisticState();
-      notifySubscribers({
-        mutationId: mutationId,
-        source: mutation.source,
-        type: 'update',
-        status: 'optimistic',
-      });
-
+      pending.push(mutation);
+      emitOptimistic(mutation);
       return enqueueMutation(mutation);
     }
 
-    async function flush() {
-      var keys = Array.from(debouncedChanges.keys());
+    function flush() {
       var flushedPromises = [];
-      for (var i = 0; i < keys.length; i++) {
-        var p = flushDebouncedEntry(keys[i]);
+      Array.from(debounced.keys()).forEach(function (k) {
+        var p = flushDebouncedEntry(k);
         if (p) flushedPromises.push(p);
-      }
-
-      var hadFailure = false;
-      var firstError = null;
-
-      try {
-        await queueTail;
-        if (syncInFlightPromise) {
-          await syncInFlightPromise;
-        }
-        if (flushedPromises.length) {
-          var settled = await Promise.allSettled(flushedPromises);
-          for (var j = 0; j < settled.length; j++) {
-            if (settled[j].status === 'rejected') {
-              hadFailure = true;
-              if (!firstError) firstError = settled[j].reason;
+      });
+      return (async function () {
+        var hadFailure = false, firstError = null;
+        try {
+          await queueTail;
+          if (syncPromise) await syncPromise;
+          if (flushedPromises.length) {
+            var settled = await Promise.allSettled(flushedPromises);
+            for (var j = 0; j < settled.length; j++) {
+              if (settled[j].status === 'rejected') {
+                hadFailure = true;
+                if (!firstError) firstError = settled[j].reason;
+              }
             }
           }
+        } catch (err) {
+          hadFailure = true;
+          firstError = err;
         }
-      } catch (err) {
-        hadFailure = true;
-        firstError = err;
-      }
-
-      if (lastError && !hadFailure) {
-        // Check if an already-queued mutation failed during queueTail wait
-        hadFailure = true;
-        firstError = lastError;
-      }
-
-      return {
-        ok: !hadFailure && !uncertainState,
-        error: firstError || lastError || null,
-        cart: getState().cart,
-        serverCart: getState().serverCart,
-      };
+        if (lastError && !hadFailure) { hadFailure = true; firstError = lastError; }
+        return { ok: !hadFailure && !uncertain, error: firstError || lastError || null, cart: getState().cart, serverCart: getState().serverCart };
+      })();
     }
 
     function destroy() {
       if (destroyed) return;
       destroyed = true;
-
-      debouncedChanges.forEach(function (entry) {
+      debounced.forEach(function (entry) {
         clearTimeoutFn(entry.timerId);
         for (var i = 0; i < entry.resolvers.length; i++) {
           entry.resolvers[i].reject(createStoreError('CartStore destroyed before mutation flushed', 'STORE_DESTROYED'));
         }
       });
-      debouncedChanges.clear();
-      pendingMutations = [];
+      debounced.clear();
+      pending = [];
       subscribers.clear();
-
-      if (activeReadController && typeof activeReadController.abort === 'function') {
-        try {
-          activeReadController.abort();
-        } catch (_) {}
+      if (readCtrl && typeof readCtrl.abort === 'function') {
+        try { readCtrl.abort(); } catch (_) {}
       }
-
-      if (channel) {
-        try {
-          channel.close();
-        } catch (_) {}
-        channel = null;
-      }
-
-      if (windowTarget && storageListener) {
-        windowTarget.removeEventListener('storage', storageListener);
-        storageListener = null;
-      }
-
-      if (documentTarget && visibilityListener) {
-        documentTarget.removeEventListener('visibilitychange', visibilityListener);
-        visibilityListener = null;
-      }
+      if (channel) { try { channel.close(); } catch (_) {} channel = null; }
+      if (windowTarget && storageListener) { windowTarget.removeEventListener('storage', storageListener); storageListener = null; }
+      if (documentTarget && visibilityListener) { documentTarget.removeEventListener('visibilitychange', visibilityListener); visibilityListener = null; }
     }
 
     initCrossTabSync();
-
-    return {
-      init: init,
-      getState: getState,
-      subscribe: subscribe,
-      add: add,
-      change: change,
-      remove: remove,
-      update: update,
-      flush: flush,
-      syncFromServer: syncFromServer,
-      destroy: destroy,
-    };
+    return { init: init, getState: getState, subscribe: subscribe, add: add, change: change, remove: remove, update: update, flush: flush, syncFromServer: syncFromServer, destroy: destroy };
   }
-
-  return {
-    createCartStore: createCartStore,
-  };
+  return { createCartStore: createCartStore };
 });

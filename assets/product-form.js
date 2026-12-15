@@ -27,72 +27,69 @@ if (!customElements.get('product-form')) {
         this.submitButton.classList.add('loading');
         this.querySelector('.loading__spinner').classList.remove('hidden');
 
-        const config = fetchConfig('javascript');
-        config.headers['X-Requested-With'] = 'XMLHttpRequest';
-        delete config.headers['Content-Type'];
-
         const formData = new FormData(this.form);
+        const requiredSections = this.cart ? this.cart.getSectionsToRender().map((section) => section.id) : [];
         if (this.cart) {
-          formData.append(
-            'sections',
-            this.cart.getSectionsToRender().map((section) => section.id)
-          );
+          formData.append('sections', requiredSections);
           formData.append('sections_url', window.location.pathname);
           this.cart.setActiveElement(document.activeElement);
         }
-        config.body = formData;
 
         const variantId = formData.get('id');
         const quantity = parseInt(formData.get('quantity')) || 1;
         const linesUpdateDeferred = this.createCartLinesUpdateEvent(variantId, quantity);
 
-        fetch(`${routes.cart_add_url}`, config)
-          .then((response) => response.json())
-          .then((response) => {
-            if (response.status) {
-              publish(PUB_SUB_EVENTS.cartError, {
-                source: 'product-form',
-                productVariantId: variantId,
-                errors: response.errors || response.description,
-                message: response.message,
-              });
-              this.handleErrorMessage(response.description);
-              this.dispatchCartErrorEvent(response.description || response.message, 'INVALID');
-              linesUpdateDeferred?.reject(new Error(response.description || response.message));
+        if (!window.CartStore) {
+          this.handleErrorMessage(window.cartStrings?.error || 'Cart unavailable');
+          this.dispatchCartErrorEvent(window.cartStrings?.error || 'Cart unavailable', 'SERVICE_UNAVAILABLE');
+          linesUpdateDeferred?.reject(new Error('CartStore unavailable'));
+          this.submitButton.classList.remove('loading');
+          this.submitButton.removeAttribute('aria-disabled');
+          this.querySelector('.loading__spinner').classList.add('hidden');
+          return;
+        }
 
-              const soldOutMessage = this.submitButton.querySelector('.sold-out-message');
-              if (!soldOutMessage) return;
-              this.submitButton.setAttribute('aria-disabled', true);
-              this.submitButtonText.classList.add('hidden');
-              soldOutMessage.classList.remove('hidden');
-              this.error = true;
-              return;
-            } else if (!this.cart) {
-              this.resolveCartLinesUpdate(linesUpdateDeferred);
+        window.CartStore.add(formData)
+          .then(async (result) => {
+            if (!this.cart) {
+              this.resolveCartLinesUpdate(linesUpdateDeferred, result.serverCart);
               window.location = window.routes.cart_url;
               return;
             }
 
-            this.resolveCartLinesUpdate(linesUpdateDeferred);
-
-            const startMarker = CartPerformance.createStartingMarker('add:wait-for-subscribers');
-            if (!this.error)
-              publish(PUB_SUB_EVENTS.cartUpdate, {
-                source: 'product-form',
-                productVariantId: variantId,
-                cartData: response,
-              }).then(() => {
-                CartPerformance.measureFromMarker('add:wait-for-subscribers', startMarker);
-              });
+            this.resolveCartLinesUpdate(linesUpdateDeferred, result.serverCart);
             this.error = false;
+
+            if (result.sectionsStale) {
+              return;
+            }
+
+            let sections = result.sections;
+            const hasMissingSection =
+              !sections || requiredSections.some((id) => sections[id] === null || sections[id] === undefined);
+
+            if (hasMissingSection && window.__dawnCartAdapter?.fetchReadOnlySections) {
+              const recovered = await window.__dawnCartAdapter.fetchReadOnlySections(
+                requiredSections,
+                window.location.pathname
+              );
+              if (recovered) sections = recovered;
+            }
+
+            const renderPayload = {
+              id: result.id,
+              key: result.key,
+              sections: sections || {},
+            };
+
             const quickAddModal = this.closest('quick-add-modal');
             if (quickAddModal) {
               document.body.addEventListener(
                 'modalClosed',
                 () => {
                   setTimeout(() => {
-                    CartPerformance.measure("add:paint-updated-sections", () => {
-                      this.cart.renderContents(response);
+                    CartPerformance.measure('add:paint-updated-sections', () => {
+                      this.cart.renderContents(renderPayload);
                     });
                   });
                 },
@@ -100,15 +97,28 @@ if (!customElements.get('product-form')) {
               );
               quickAddModal.hide(true);
             } else {
-              CartPerformance.measure("add:paint-updated-sections", () => {
-                this.cart.renderContents(response);
+              CartPerformance.measure('add:paint-updated-sections', () => {
+                this.cart.renderContents(renderPayload);
               });
             }
           })
           .catch((e) => {
-            console.error(e);
-            this.dispatchCartErrorEvent(e.message || 'Network error', 'SERVICE_UNAVAILABLE');
+            const errorMessage =
+              e?.userMessage || e?.message || window.cartStrings?.error || 'Unable to update your cart. Please try again.';
+            const errorCode = e?.code === 'INVENTORY_OR_VALIDATION' ? 'INVALID' : 'SERVICE_UNAVAILABLE';
+            this.handleErrorMessage(errorMessage);
+            this.dispatchCartErrorEvent(errorMessage, errorCode);
             linesUpdateDeferred?.reject(e);
+
+            if (e?.status === 422) {
+              const soldOutMessage = this.submitButton.querySelector('.sold-out-message');
+              if (soldOutMessage) {
+                this.submitButton.setAttribute('aria-disabled', true);
+                this.submitButtonText.classList.add('hidden');
+                soldOutMessage.classList.remove('hidden');
+                this.error = true;
+              }
+            }
           })
           .finally(() => {
             this.submitButton.classList.remove('loading');
@@ -116,7 +126,7 @@ if (!customElements.get('product-form')) {
             if (!this.error) this.submitButton.removeAttribute('aria-disabled');
             this.querySelector('.loading__spinner').classList.add('hidden');
 
-            CartPerformance.measureFromEvent("add:user-action", evt);
+            CartPerformance.measureFromEvent('add:user-action', evt);
           });
       }
 
@@ -161,10 +171,15 @@ if (!customElements.get('product-form')) {
         return deferred;
       }
 
-      resolveCartLinesUpdate(deferred) {
+      resolveCartLinesUpdate(deferred, serverCart) {
         if (!deferred) return;
         const { CartLinesUpdateEvent } = window.StandardEvents || {};
         if (!CartLinesUpdateEvent) return;
+
+        if (serverCart && serverCart.currency) {
+          deferred.resolve({ cart: CartLinesUpdateEvent.createCartFromAjaxResponse(serverCart) });
+          return;
+        }
 
         const pendingCartDataPromise = typeof CartItems !== 'undefined'
           ? CartItems.fetchCartData()

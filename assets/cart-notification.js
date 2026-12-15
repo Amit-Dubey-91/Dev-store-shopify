@@ -41,8 +41,13 @@ class CartNotification extends HTMLElement {
     if (!CartViewEvent) return;
 
     try {
-      const response = await fetch(`${routes.cart_url}.json`);
-      const cart = await response.json();
+      const storeState = window.CartStore?.getState?.();
+      let cart = storeState?.isInitialized && storeState.serverCart?.currency ? storeState.serverCart : null;
+
+      if (!cart) {
+        const response = await fetch(`${routes.cart_url}.json`);
+        cart = await response.json();
+      }
       if (!cart?.currency) return;
 
       this.dispatchEvent(

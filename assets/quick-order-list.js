@@ -335,10 +335,12 @@ if (!customElements.get('quick-order-list')) {
         })
           .then((parsedState) => {
             this.renderSections(parsedState);
-            publish(PUB_SUB_EVENTS.cartUpdate, {
-              source: this.id,
-              cartData: parsedState,
-            });
+            if (!window.CartStore) {
+              publish(PUB_SUB_EVENTS.cartUpdate, {
+                source: this.id,
+                cartData: parsedState,
+              });
+            }
           })
           .catch((e) => {
             if (e.code !== 'INVALID') console.error(e);

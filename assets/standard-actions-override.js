@@ -84,6 +84,14 @@ function collectCartSections() {
 // `event.cartData.items` unconditionally — publishing without cartData
 // makes it throw.
 async function refreshDawnCartUI() {
+  if (typeof window !== 'undefined' && window.CartStore) {
+    await window.CartStore.syncFromServer({
+      source: 'external-refresh',
+      broadcastIfChanged: true,
+    });
+    return;
+  }
+
   const sections = collectCartSections();
   const sectionsQuery = sections.size
     ? `?sections=${[...sections.keys()].join(',')}`

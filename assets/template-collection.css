@@ -97,3 +97,65 @@
 .collection__view-all a:not(.link) {
   margin-top: 1rem;
 }
+
+.collection--empty {
+  position: relative;
+  min-height: 24rem;
+}
+
+.collection.loading .product-grid .card__inner,
+.collection.loading .product-grid .card__content,
+.collection--empty.loading .loading-overlay {
+  position: relative;
+  overflow: hidden;
+}
+
+.collection.loading .product-grid .card__inner::after,
+.collection.loading .product-grid .card__content::after,
+.collection--empty.loading .loading-overlay::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(var(--color-foreground), 0.04) 25%,
+    rgba(var(--color-foreground), 0.1) 50%,
+    rgba(var(--color-foreground), 0.04) 75%
+  );
+  background-size: 200% 100%;
+  animation: collection-skeleton 1.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes collection-skeleton {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .collection.loading .product-grid .card__inner::after,
+  .collection.loading .product-grid .card__content::after,
+  .collection--empty.loading .loading-overlay::after {
+    animation: none;
+  }
+}
+
+.collection-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.2rem;
+  margin-bottom: 2rem;
+  padding: 1.4rem 1.8rem;
+  border: 0.1rem solid rgba(var(--color-foreground), 0.18);
+  background-color: rgba(var(--color-foreground), 0.04);
+}
+
+.collection-error__message {
+  margin: 0;
+}

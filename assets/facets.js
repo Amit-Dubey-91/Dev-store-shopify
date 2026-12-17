@@ -3,15 +3,18 @@ class FacetFiltersForm extends HTMLElement {
     super();
     this.onActiveFilterClick = this.onActiveFilterClick.bind(this);
 
-    this.debouncedOnSubmit = debounce((event) => {
-      this.onSubmitHandler(event);
-    }, 800);
-
     const facetForm = this.querySelector('form');
-    facetForm.addEventListener('input', this.debouncedOnSubmit.bind(this));
+    facetForm.addEventListener('input', (event) => {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = setTimeout(() => this.onSubmitHandler(event), 800);
+    });
 
     const facetWrapper = this.querySelector('#FacetsWrapperDesktop');
     if (facetWrapper) facetWrapper.addEventListener('keyup', onKeyUpEscape);
+  }
+
+  static cancelPendingSubmits() {
+    document.querySelectorAll('facet-filters-form').forEach((form) => clearTimeout(form.debounceTimer));
   }
 
   static setListeners() {
@@ -21,6 +24,9 @@ class FacetFiltersForm extends HTMLElement {
       FacetFiltersForm.renderPage(searchParams, null, false);
     };
     window.addEventListener('popstate', onHistoryChange);
+    document.addEventListener('click', (event) => {
+      if (event.target.closest('.js-facet-retry')) FacetFiltersForm.retryLastRequest();
+    });
   }
 
   static toggleActiveFacets(disable = true) {
@@ -29,34 +35,58 @@ class FacetFiltersForm extends HTMLElement {
     });
   }
 
+  static clearLoadingState() {
+    const gridContainer = document.getElementById('ProductGridContainer');
+    gridContainer?.setAttribute('aria-busy', 'false');
+    gridContainer?.querySelector('.collection')?.classList.remove('loading');
+    document.getElementById('ProductCount')?.classList.remove('loading');
+    document.getElementById('ProductCountDesktop')?.classList.remove('loading');
+    document
+      .querySelectorAll('.facets-container .loading__spinner, facet-filters-form .loading__spinner')
+      .forEach((spinner) => spinner.classList.add('hidden'));
+    FacetFiltersForm.toggleActiveFacets(false);
+  }
+
+  static toggleError(show) {
+    const errorEl = document.getElementById('ProductGridError');
+    if (errorEl) errorEl.classList.toggle('hidden', !show);
+  }
+
+  static retryLastRequest() {
+    const failed = FacetFiltersForm.failedRequest;
+    if (!failed) return;
+    FacetFiltersForm.renderPage(failed.searchParams, null, failed.updateURLHash);
+  }
+
   static renderPage(searchParams, event, updateURLHash = true) {
-    FacetFiltersForm.searchParamsPrev = searchParams;
+    FacetFiltersForm.cancelPendingSubmits();
+    const requestSeq = ++FacetFiltersForm.requestSeq;
+    FacetFiltersForm.abortController?.abort();
+    FacetFiltersForm.abortController = new AbortController();
+    FacetFiltersForm.failedRequest = null;
+    FacetFiltersForm.toggleError(false);
+
     const sections = FacetFiltersForm.getSections();
     const updateEvent = FacetFiltersForm.startUpdateEvent(searchParams);
     const countContainer = document.getElementById('ProductCount');
     const countContainerDesktop = document.getElementById('ProductCountDesktop');
-    const loadingSpinners = document.querySelectorAll(
-      '.facets-container .loading__spinner, facet-filters-form .loading__spinner',
-    );
-    loadingSpinners.forEach((spinner) => spinner.classList.remove('hidden'));
-    document.getElementById('ProductGridContainer').querySelector('.collection').classList.add('loading');
-    if (countContainer) {
-      countContainer.classList.add('loading');
-    }
-    if (countContainerDesktop) {
-      countContainerDesktop.classList.add('loading');
-    }
+    const gridContainer = document.getElementById('ProductGridContainer');
+    document
+      .querySelectorAll('.facets-container .loading__spinner, facet-filters-form .loading__spinner')
+      .forEach((spinner) => spinner.classList.remove('hidden'));
+    gridContainer?.setAttribute('aria-busy', 'true');
+    gridContainer?.querySelector('.collection')?.classList.add('loading');
+    if (countContainer) countContainer.classList.add('loading');
+    if (countContainerDesktop) countContainerDesktop.classList.add('loading');
 
     sections.forEach((section) => {
       const url = `${window.location.pathname}?section_id=${section.section}&${searchParams}`;
       const filterDataUrl = (element) => element.url === url;
 
       FacetFiltersForm.filterData.some(filterDataUrl)
-        ? FacetFiltersForm.renderSectionFromCache(filterDataUrl, event, updateEvent)
-        : FacetFiltersForm.renderSectionFromFetch(url, event, updateEvent);
+        ? FacetFiltersForm.renderSectionFromCache(filterDataUrl, event, updateEvent, requestSeq, searchParams, updateURLHash)
+        : FacetFiltersForm.renderSectionFromFetch(url, event, updateEvent, requestSeq, searchParams, updateURLHash);
     });
-
-    if (updateURLHash) FacetFiltersForm.updateURLHash(searchParams);
   }
 
   static startUpdateEvent(searchParams) {
@@ -111,22 +141,40 @@ class FacetFiltersForm extends HTMLElement {
     };
   }
 
-  static renderSectionFromFetch(url, event, updateEvent) {
-    fetch(url)
-      .then((response) => response.text())
+  static renderSectionFromFetch(url, event, updateEvent, requestSeq, searchParams, updateURLHash) {
+    fetch(url, { signal: FacetFiltersForm.abortController?.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.text();
+      })
       .then((html) => {
+        if (requestSeq !== FacetFiltersForm.requestSeq) return;
+        if (FacetFiltersForm.filterData.length >= 20) FacetFiltersForm.filterData.shift();
         FacetFiltersForm.filterData = [...FacetFiltersForm.filterData, { html, url }];
-        FacetFiltersForm.renderSection(html, event, updateEvent);
+        FacetFiltersForm.commitRender(html, event, updateEvent, searchParams, updateURLHash);
       })
       .catch((error) => {
-        console.error(error);
+        if (error.name === 'AbortError' || requestSeq !== FacetFiltersForm.requestSeq) return;
+        FacetFiltersForm.clearLoadingState();
+        FacetFiltersForm.failedRequest = { searchParams, updateURLHash };
+        FacetFiltersForm.toggleError(true);
         updateEvent?.reject(error);
       });
   }
 
-  static renderSectionFromCache(filterDataUrl, event, updateEvent) {
+  static renderSectionFromCache(filterDataUrl, event, updateEvent, requestSeq, searchParams, updateURLHash) {
+    if (requestSeq !== FacetFiltersForm.requestSeq) return;
     const html = FacetFiltersForm.filterData.find(filterDataUrl).html;
+    FacetFiltersForm.commitRender(html, event, updateEvent, searchParams, updateURLHash);
+  }
+
+  static commitRender(html, event, updateEvent, searchParams, updateURLHash) {
+    if (updateURLHash && searchParams !== FacetFiltersForm.searchParamsPrev) {
+      FacetFiltersForm.updateURLHash(searchParams);
+    }
+    FacetFiltersForm.searchParamsPrev = searchParams;
     FacetFiltersForm.renderSection(html, event, updateEvent);
+    document.getElementById('ProductGridContainer')?.setAttribute('aria-busy', 'false');
   }
 
   static renderSection(html, event, updateEvent) {
@@ -216,7 +264,7 @@ class FacetFiltersForm extends HTMLElement {
       }
     });
 
-    FacetFiltersForm.renderActiveFacets(parsedHTML);
+    FacetFiltersForm.renderActiveFacets(parsedHTML, event);
     FacetFiltersForm.renderAdditionalElements(parsedHTML);
 
     if (countsToRender) {
@@ -253,8 +301,11 @@ class FacetFiltersForm extends HTMLElement {
     }
   }
 
-  static renderActiveFacets(html) {
+  static renderActiveFacets(html, event) {
     const activeFacetElementSelectors = ['.active-facets-mobile', '.active-facets-desktop'];
+    const originContainer = event?.target?.closest?.('.active-facets-mobile, .active-facets-desktop');
+    const originLinks = originContainer ? Array.from(originContainer.querySelectorAll('a')) : [];
+    const originIndex = originContainer ? originLinks.indexOf(event.target.closest('a')) : -1;
 
     activeFacetElementSelectors.forEach((selector) => {
       const activeFacetsElement = html.querySelector(selector);
@@ -263,6 +314,14 @@ class FacetFiltersForm extends HTMLElement {
     });
 
     FacetFiltersForm.toggleActiveFacets(false);
+
+    if (originContainer) {
+      const nextLinks = originContainer.querySelectorAll('a');
+      const focusTarget =
+        nextLinks[Math.min(originIndex, nextLinks.length - 1)] ||
+        document.querySelector('.facets__summary, .mobile-facets__open, #ProductCount');
+      focusTarget?.focus();
+    }
   }
 
   static renderAdditionalElements(html) {
@@ -338,13 +397,16 @@ class FacetFiltersForm extends HTMLElement {
 
   onSubmitHandler(event) {
     event.preventDefault();
+    const targetForm = event.target?.closest?.('form') || this.querySelector('form');
+    if (!targetForm) return;
+
     const sortFilterForms = document.querySelectorAll('facet-filters-form form');
-    if (event.srcElement.className == 'mobile-facets__checkbox') {
-      const searchParams = this.createSearchParams(event.target.closest('form'));
+    if (event.target?.classList?.contains('mobile-facets__checkbox')) {
+      const searchParams = this.createSearchParams(targetForm);
       this.onSubmitForm(searchParams, event);
     } else {
       const forms = [];
-      const isMobile = event.target.closest('form').id === 'FacetFiltersFormMobile';
+      const isMobile = targetForm.id === 'FacetFiltersFormMobile';
 
       sortFilterForms.forEach((form) => {
         if (!isMobile) {
@@ -366,11 +428,14 @@ class FacetFiltersForm extends HTMLElement {
       event.currentTarget.href.indexOf('?') == -1
         ? ''
         : event.currentTarget.href.slice(event.currentTarget.href.indexOf('?') + 1);
-    FacetFiltersForm.renderPage(url);
+    FacetFiltersForm.renderPage(url, event);
   }
 }
 
 FacetFiltersForm.filterData = [];
+FacetFiltersForm.abortController = null;
+FacetFiltersForm.requestSeq = 0;
+FacetFiltersForm.failedRequest = null;
 FacetFiltersForm.searchParamsInitial = window.location.search.slice(1);
 FacetFiltersForm.searchParamsPrev = window.location.search.slice(1);
 customElements.define('facet-filters-form', FacetFiltersForm);
@@ -426,9 +491,11 @@ class FacetRemove extends HTMLElement {
     const facetLink = this.querySelector('a');
     facetLink.setAttribute('role', 'button');
     facetLink.addEventListener('click', this.closeFilter.bind(this));
-    facetLink.addEventListener('keyup', (event) => {
-      event.preventDefault();
-      if (event.code.toUpperCase() === 'SPACE') this.closeFilter(event);
+    facetLink.addEventListener('keydown', (event) => {
+      if (event.code.toUpperCase() === 'SPACE') {
+        event.preventDefault();
+        this.closeFilter(event);
+      }
     });
   }
 

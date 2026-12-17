@@ -127,6 +127,12 @@
             data-cascade
           {% endif %}
         >
+          <div id="ProductGridError" class="collection-error page-width hidden" role="alert">
+            <p class="collection-error__message">{{ 'sections.collection_template.load_error' | t }}</p>
+            <button type="button" class="button button--secondary js-facet-retry">
+              {{ 'sections.collection_template.retry' | t }}
+            </button>
+          </div>
           {%- if collection.products.size == 0 -%}
             <div class="collection collection--empty page-width" id="product-grid" data-id="{{ section.id }}">
               <div class="loading-overlay gradient"></div>
